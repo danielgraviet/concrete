@@ -1,6 +1,6 @@
 import { isQuizPath } from '../quiz/paths';
 import { isHiddenVaultFile } from '../vault/fileTree';
-import { draftsFromLinkedCards, draftsFromNote, draftsFromQuiz, withIds } from './buildCards';
+import { draftsFromLinkedCards, draftsFromNote, draftsFromQuiz, quizCardForQuestion, withIds } from './buildCards';
 import type { LinkedCard } from './LinkedCards';
 import type { CardDraft, ReviewCard } from './types';
 
@@ -92,6 +92,22 @@ export class CardIndex {
 
   note(path: string): NoteCards | undefined {
     return this.notes.get(path);
+  }
+
+  /**
+   * The card for one question of a quiz, with the vault-wide id the review
+   * queue uses. A note's own card ids can repeat across notes (two quizzes
+   * asking the same question), so enrolling `note(path).cards` would put the
+   * other quiz's card into review instead.
+   */
+  quizCard(path: string, questionId: string): ReviewCard | undefined {
+    const note = this.notes.get(path);
+    if (!note?.quizMarkdown) return undefined;
+    const card = quizCardForQuestion(note.cards, note.quizMarkdown, questionId);
+    if (!card) return undefined;
+    // all() lists each note's cards in order, so positions line up.
+    const position = note.cards.indexOf(card);
+    return this.all().filter((c) => c.source.path === path)[position];
   }
 
   /** All cards, ordered by note path then position; ids unique across the vault. */

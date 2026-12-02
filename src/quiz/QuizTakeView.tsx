@@ -44,7 +44,7 @@ export function QuizTakeView({ markdown, documentPath, client, onEdit, historySt
     if (!attempt?.pendingAiGrade) return;
     const { quiz: savedQuiz, responses: savedResponses } = attempt.pendingAiGrade;
     const fullReport = withCorrectAnswers(await client.gradeQuiz({ quiz: savedQuiz, responses: Object.values(savedResponses), rubric: savedQuiz.rubric }), savedQuiz);
-    history.replace(buildQuizAttempt(savedQuiz, fullReport, documentPath, attempt.startedAt, Date.now(), sessionSeed, savedResponses));
+    history.replace(buildQuizAttempt(savedQuiz, fullReport, documentPath, attempt.startedAt, Date.now(), attemptId, savedResponses));
     quizGradingJobs.updateReport(documentPath, attemptId, fullReport);
   };
   const canSubmitAiGrade = !offlineMode && !['mock', 'local-echo'].includes(client.getProvider().id);
@@ -61,7 +61,8 @@ export function QuizTakeView({ markdown, documentPath, client, onEdit, historySt
           hasDeferredAiGrade={history.forQuiz(documentPath).some((item) => item.id === sessionSeed && item.pendingAiGrade)}
           canSubmitAiGrade={canSubmitAiGrade} onSubmitAiGrade={() => submitDeferredForAi(sessionSeed)} />
         <div className="quiz-grade-attempts">
-          <QuizAttempts store={history} quizPath={documentPath} currentId={sessionSeed} canSubmitAiGrade={canSubmitAiGrade} onSubmitAiGrade={submitDeferredForAi} />
+          <QuizAttempts store={history} quizPath={documentPath} currentId={sessionSeed} client={client} canSubmitAiGrade={canSubmitAiGrade} onSubmitAiGrade={submitDeferredForAi}
+            onAddQuestionToFlashcards={onAddQuestionToFlashcards} isQuestionInFlashcards={isQuestionInFlashcards} />
         </div>
         {historyStore ? <ProgressPanel store={historyStore} activityStore={activityStore} folder={folderOf(documentPath)} /> : null}
       </>
@@ -87,7 +88,8 @@ export function QuizTakeView({ markdown, documentPath, client, onEdit, historySt
         </div>
       </header>
 
-      <QuizAttempts store={history} quizPath={documentPath} canSubmitAiGrade={canSubmitAiGrade} onSubmitAiGrade={submitDeferredForAi} />
+      <QuizAttempts store={history} quizPath={documentPath} client={client} canSubmitAiGrade={canSubmitAiGrade} onSubmitAiGrade={submitDeferredForAi}
+        onAddQuestionToFlashcards={onAddQuestionToFlashcards} isQuestionInFlashcards={isQuestionInFlashcards} />
 
       <div className="quiz-questions">
         {presented.map((question, index) => (

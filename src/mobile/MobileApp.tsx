@@ -47,7 +47,6 @@ import {
   deckFilter,
   linkedCardEdit,
   pairCards,
-  quizCardForQuestion,
   quizQuestionForCard,
   ReviewSession,
   ReviewSidebar,
@@ -645,13 +644,10 @@ export default function MobileApp({ accountSlot, onShare }: { accountSlot?: Reac
   };
 
   // --- Quiz-question ↔ flashcard bridge (same as the desktop shell) ---------
-  const quizQuestionCard = (path: string, questionId: string) => {
-    const note = reviewIndex.note(path);
-    return note?.quizMarkdown
-      ? quizCardForQuestion(note.cards, note.quizMarkdown, questionId)
-      : undefined;
-  };
+  const quizQuestionCard = (path: string, questionId: string) => reviewIndex.quizCard(path, questionId);
   const addQuizQuestionToFlashcards = (path: string, questionId: string) => {
+    // Index the open quiz as shown, so a stale or still-warming index can't miss it.
+    if (path === openQuizPath && quizMarkdownRef.current) reviewIndex.update(path, quizMarkdownRef.current);
     const card = quizQuestionCard(path, questionId);
     if (!card || !review.store.isLoaded) return false;
     review.store.enroll([card], Date.now());
