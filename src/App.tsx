@@ -95,7 +95,6 @@ import {
   useReviewSystem,
   ALL_DECK,
   cardsFromNote,
-  quizCardForQuestion,
   type CardEdit,
   type Deck,
   type LinkedCardInput,
@@ -739,13 +738,10 @@ export default function App({ accountSlot, onShare }: { accountSlot?: ReactNode;
   const rubricCalibrationSamples = getRecentOpenAnswerSamples(quizHistory.getAll(), 10);
   const review = useReviewSystem(root);
   const reviewIndex = review.index;
-  const quizQuestionCard = (path: string, questionId: string) => {
-    const note = reviewIndex.note(path);
-    return note?.quizMarkdown
-      ? quizCardForQuestion(note.cards, note.quizMarkdown, questionId)
-      : undefined;
-  };
+  const quizQuestionCard = (path: string, questionId: string) => reviewIndex.quizCard(path, questionId);
   const addQuizQuestionToFlashcards = (path: string, questionId: string) => {
+    // Index the open quiz as shown, so a stale or still-warming index can't miss it.
+    if (path === selected && editorPathRef.current === path) reviewIndex.update(path, controller.content);
     const card = quizQuestionCard(path, questionId);
     if (!card || !review.store.isLoaded) return false;
     review.store.enroll([card], Date.now());

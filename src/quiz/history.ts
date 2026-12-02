@@ -16,6 +16,8 @@ export type QuestionAttempt = {
   feedback?: string;
   correctAnswer?: string;
   missing?: string[];
+  /** The follow-up probe and the student's reply, when grading asked one. */
+  probe?: { question: string; answer: string };
 };
 
 export type QuizAttempt = {
@@ -33,6 +35,12 @@ export type QuizAttempt = {
   stubbed: boolean;
   /** Quiz material and answers saved for an explicit later AI grading request. */
   pendingAiGrade?: { quiz: QuizDocument; responses: Record<string, QuizResponse> };
+  /**
+   * The quiz as taken and the answers given, so the attempt can be shown again
+   * in the same graded view as right after the quiz. Missing on older attempts,
+   * and dropped with the answer details when storage runs short.
+   */
+  review?: { quiz: QuizDocument; responses: Record<string, QuizResponse>; feedback: string };
 };
 
 export type QuizHistoryFile = { version: 1; attempts: QuizAttempt[] };
@@ -64,10 +72,65 @@ export function buildQuizAttempt(
         feedback: q.feedback,
         ...(q.correctAnswer ? { correctAnswer: q.correctAnswer } : {}),
         ...(q.missing?.length ? { missing: q.missing } : {}),
+        ...(q.probe ? { probe: q.probe } : {}),
       };
     }),
     stubbed: report.stubbed,
     ...(pendingAiGrade ? { pendingAiGrade } : {}),
+    review: { quiz, responses, feedback: report.feedback },
+  };
+}
+
+/** What the graded view needs to show a saved attempt, or null when it wasn't kept. */
+export function attemptResult(attempt: QuizAttempt): {
+  quiz: QuizDocument;
+  responses: Record<string, QuizResponse>;
+  report: GradeReport;
+  sessionSeed: string;
+} | null {
+  if (!attempt.review) return null;
+  const { quiz, responses, feedback } = attempt.review;
+  return {
+    quiz,
+    responses,
+    sessionSeed: attempt.id,
+    report: {
+      score: attempt.score,
+      maxScore: attempt.maxScore,
+      percent: attempt.percent,
+      feedback,
+      stubbed: attempt.stubbed,
+      perQuestion: attempt.perQuestion.map((q) => ({
+        questionId: q.questionId,
+        score: q.score,
+        maxScore: q.maxScore,
+        feedback: q.feedback ?? '',
+        ...(q.correctAnswer ? { correctAnswer: q.correctAnswer } : {}),
+        ...(q.missing?.length ? { missing: q.missing } : {}),
+        ...(q.probe ? { probe: q.probe } : {}),
+      })),
+    },
+  };
+}
+
+/** True while an attempt still has its answers (not trimmed down to scores). */
+export function hasAttemptDetails(attempt: QuizAttempt): boolean {
+  return Boolean(attempt.review) || attempt.perQuestion.some((q) => q.prompt !== undefined);
+}
+
+/** Keep only the scores of an attempt, to save space. */
+export function trimAttemptDetails(attempt: QuizAttempt): QuizAttempt {
+  const { review: _review, ...rest } = attempt;
+  return {
+    ...rest,
+    perQuestion: attempt.perQuestion.map(({ questionId, score, maxScore, correct, type, kind }) => ({
+      questionId,
+      score,
+      maxScore,
+      correct,
+      ...(type !== undefined ? { type } : {}),
+      ...(kind !== undefined ? { kind } : {}),
+    })),
   };
 }
 
@@ -155,12 +218,11 @@ export class QuizHistoryStore {
         return;
       } catch {
         const detailed = this.attempts
-          .filter((attempt) => attempt.perQuestion.some((q) => q.prompt !== undefined))
+          .filter(hasAttemptDetails)
           .sort((a, b) => a.completedAt - b.completedAt);
         if (detailed.length === 0) return; // storage is optional
-        for (const attempt of detailed.slice(0, Math.ceil(detailed.length / 2))) {
-          attempt.perQuestion = attempt.perQuestion.map(({ questionId, score, maxScore, correct, type, kind }) => ({ questionId, score, maxScore, correct, type, kind }));
-        }
+        const trim = new Set(detailed.slice(0, Math.ceil(detailed.length / 2)));
+        this.attempts = this.attempts.map((attempt) => (trim.has(attempt) ? trimAttemptDetails(attempt) : attempt));
       }
     }
   }

@@ -13,7 +13,7 @@
  * Names stay flat because the desktop `writeData` IPC only accepts files
  * directly inside `.vault/`.
  */
-import type { QuizAttempt } from './history';
+import { hasAttemptDetails, trimAttemptDetails, type QuizAttempt } from './history';
 
 export type Progress = { attempts: QuizAttempt[]; days: string[]; recent: string[] };
 
@@ -37,7 +37,7 @@ type MonthFile = { version: 1; month: string; attempts: QuizAttempt[] };
 
 const monthFile = (month: string) => `.vault/progress-attempts-${month}.json`;
 const monthOf = (attempt: QuizAttempt) => new Date(attempt.completedAt).toISOString().slice(0, 7);
-const hasDetails = (attempt: QuizAttempt) => attempt.perQuestion.some((q) => q.prompt !== undefined);
+const hasDetails = hasAttemptDetails;
 
 /** Which copy of the same attempt to keep: graded beats pending, detailed beats trimmed. */
 function better(first: QuizAttempt, second: QuizAttempt): QuizAttempt {
@@ -115,21 +115,7 @@ function serializeMonth(month: string, attempts: QuizAttempt[]): string {
     if (text.length <= MAX_PROGRESS_FILE_CHARS) return text;
     const index = current.findIndex(hasDetails);
     if (index < 0) return text; // Scores alone are over the limit; the write will report it.
-    current = current.map((attempt, i) =>
-      i === index
-        ? {
-            ...attempt,
-            perQuestion: attempt.perQuestion.map(({ questionId, score, maxScore, correct, type, kind }) => ({
-              questionId,
-              score,
-              maxScore,
-              correct,
-              ...(type !== undefined ? { type } : {}),
-              ...(kind !== undefined ? { kind } : {}),
-            })),
-          }
-        : attempt,
-    );
+    current = current.map((attempt, i) => (i === index ? trimAttemptDetails(attempt) : attempt));
   }
 }
 

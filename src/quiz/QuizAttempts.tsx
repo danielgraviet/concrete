@@ -1,15 +1,24 @@
 import { useEffect, useState } from 'react';
-import type { QuestionAttempt, QuizAttempt, QuizHistoryStore } from './history';
+import type { AiClient } from '../ai/AiClient';
+import { attemptResult, type QuestionAttempt, type QuizAttempt, type QuizHistoryStore } from './history';
+import { QuizFlashcardAction } from './QuizFlashcardAction';
 import { QuizMarkdown } from './QuizMarkdown';
+import { QuizResult } from './QuizResult';
 
 type Props = {
   store: QuizHistoryStore;
   quizPath: string;
   /** Id of the attempt on screen right now, labelled "This attempt". */
   currentId?: string;
+  client?: AiClient;
   canSubmitAiGrade?: boolean;
   onSubmitAiGrade?: (attemptId: string) => Promise<void>;
+  onAddQuestionToFlashcards?: (questionId: string) => boolean;
+  isQuestionInFlashcards?: (questionId: string) => boolean;
 };
+
+type FlashcardProps = Pick<Props, 'onAddQuestionToFlashcards' | 'isQuestionInFlashcards'>;
+type RowProps = FlashcardProps & Pick<Props, 'client'>;
 
 const dateFormat = new Intl.DateTimeFormat(undefined, {
   month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit',
@@ -25,7 +34,7 @@ function gradeClass(score: number, maxScore: number): string {
 }
 
 /** Earlier attempts at this quiz: score per attempt, then answers and feedback on demand. */
-export function QuizAttempts({ store, quizPath, currentId, canSubmitAiGrade = false, onSubmitAiGrade }: Props) {
+export function QuizAttempts({ store, quizPath, currentId, client, canSubmitAiGrade = false, onSubmitAiGrade, onAddQuestionToFlashcards, isQuestionInFlashcards }: Props) {
   const [, refresh] = useState(0);
   useEffect(() => store.subscribe(() => refresh((n) => n + 1)), [store]);
 
@@ -52,6 +61,9 @@ export function QuizAttempts({ store, quizPath, currentId, canSubmitAiGrade = fa
             isCurrent={attempt.id === currentId}
             canSubmitAiGrade={canSubmitAiGrade}
             onSubmitAiGrade={onSubmitAiGrade}
+            client={client}
+            onAddQuestionToFlashcards={onAddQuestionToFlashcards}
+            isQuestionInFlashcards={isQuestionInFlashcards}
           />
         ))}
       </ol>
@@ -59,15 +71,16 @@ export function QuizAttempts({ store, quizPath, currentId, canSubmitAiGrade = fa
   );
 }
 
-function AttemptRow({ attempt, number, isCurrent, canSubmitAiGrade, onSubmitAiGrade }: {
+function AttemptRow({ attempt, number, isCurrent, canSubmitAiGrade, onSubmitAiGrade, client, ...flashcards }: {
   attempt: QuizAttempt;
   number: number;
   isCurrent: boolean;
   canSubmitAiGrade: boolean;
   onSubmitAiGrade?: (attemptId: string) => Promise<void>;
-}) {
+} & RowProps) {
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const result = attemptResult(attempt);
   const hasDetails = attempt.perQuestion.some((q) => q.prompt !== undefined);
   return (
     <li>
@@ -96,10 +109,15 @@ function AttemptRow({ attempt, number, isCurrent, canSubmitAiGrade, onSubmitAiGr
             {error ? <p className="quiz-error">{error}</p> : null}
           </div>
         ) : null}
-        {hasDetails ? (
+        {result ? (
+          // The same view as right after the quiz.
+          <div className="quiz-grade quiz-attempt-result">
+            <QuizResult {...result} client={client} {...flashcards} />
+          </div>
+        ) : hasDetails ? (
           <ol className="quiz-attempt-questions">
             {attempt.perQuestion.map((q, index) => (
-              <AttemptQuestion key={q.questionId} item={q} index={index} />
+              <AttemptQuestion key={q.questionId} item={q} index={index} {...flashcards} />
             ))}
           </ol>
         ) : (
@@ -110,7 +128,7 @@ function AttemptRow({ attempt, number, isCurrent, canSubmitAiGrade, onSubmitAiGr
   );
 }
 
-function AttemptQuestion({ item, index }: { item: QuestionAttempt; index: number }) {
+function AttemptQuestion({ item, index, onAddQuestionToFlashcards, isQuestionInFlashcards }: { item: QuestionAttempt; index: number } & FlashcardProps) {
   return (
     <li className={`quiz-attempt-q ${gradeClass(item.score, item.maxScore)}`}>
       <div className="quiz-attempt-q-head">
@@ -135,6 +153,9 @@ function AttemptQuestion({ item, index }: { item: QuestionAttempt; index: number
           <span>Correct answer</span>
           <QuizMarkdown inline>{item.correctAnswer}</QuizMarkdown>
         </div>
+      ) : null}
+      {onAddQuestionToFlashcards && item.score < item.maxScore ? (
+        <QuizFlashcardAction questionId={item.questionId} onAdd={onAddQuestionToFlashcards} isAdded={isQuestionInFlashcards} />
       ) : null}
     </li>
   );

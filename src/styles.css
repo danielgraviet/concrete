@@ -2759,6 +2759,7 @@ div[class*="selectContainer"] [class*="selectItem"][data-state="checked"]{
 .quiz-attempt-score.partial{color:#d4a64a}
 .quiz-attempt-score.wrong{color:#e08a8a}
 .quiz-attempt>p{margin:0;padding:0 12px 12px}
+.quiz-attempt-result{max-width:none;padding:4px 12px 12px}
 .quiz-attempt-questions{list-style:none;margin:0;padding:4px 12px 12px;display:flex;flex-direction:column;gap:10px}
 .quiz-attempt-q{border-left:3px solid var(--mv-border,#444);padding:4px 0 4px 12px;font-size:13px}
 .quiz-attempt-q.right{border-left-color:#6fbf8e}
