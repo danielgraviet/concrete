@@ -8,6 +8,7 @@ const sandbox = require('./sandbox/index.cjs');
 const { createTrajectory } = require('./agentTrajectory.cjs');
 const { extractPdfPages } = require('./pdfText.cjs');
 const { importNotionExport, inspectNotionExport } = require('./notionImport.cjs');
+const { createNoteFile } = require('./noteCreate.cjs');
 const telemetrySpans = require('./telemetrySpans.cjs');
 const { commandPathPrefix, findExecutable } = require('./runtimePaths.cjs');
 
@@ -774,7 +775,7 @@ ipcMain.handle('vault:create', async (_, root, name) => {
   const { resolved, relative } = resolveWithinRoot(root, safeName);
   await fs.mkdir(path.dirname(resolved), { recursive: true });
   const title = path.basename(relative, '.md');
-  await fs.writeFile(resolved, `# ${title}\n\n`, { flag: 'wx' });
+  await createNoteFile(resolved, title);
   return relative;
 });
 
