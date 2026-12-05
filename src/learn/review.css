@@ -278,6 +278,16 @@
   font-size: 13px;
   color: var(--mv-text);
 }
+.srs-chat-prompt {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--mv-border);
+  line-height: 1.5;
+}
+.srs-paste-help { display: block; margin-top: -4px; line-height: 1.5; }
 .srs-create-options { display: flex; flex-direction: column; gap: 8px; }
 .srs-create-option {
   display: grid;
