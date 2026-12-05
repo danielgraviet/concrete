@@ -1699,6 +1699,11 @@ export default function App({ accountSlot, onShare }: { accountSlot?: ReactNode;
     await review.linked.addToFolder(folder, input);
   };
 
+  const addFolderCards = async (inputs: LinkedCardInput[], folder: string) => {
+    if (!folder) throw new Error('Choose a folder for these cards.');
+    await review.linked.addMany(inputs.map((input) => ({ path: '', input, folder })));
+  };
+
   /**
    * One-time per vault: move app-written `## Flashcards` sections out of notes
    * into `.vault/cards.json`, recovering answers the old note syntax cut short.
@@ -2661,6 +2666,7 @@ export default function App({ accountSlot, onShare }: { accountSlot?: ReactNode;
             selectedFolder={activeFolder || parentDir(selected)}
             content={controller.content}
             onAdd={addFolderCard}
+            onAddMany={addFolderCards}
             onClose={() => { setCreateCardsOpen(false); setCreateCardsStandalone(false); }}
           />
         ) : (
