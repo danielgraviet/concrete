@@ -79,9 +79,11 @@ export function QuizTakeView({ markdown, documentPath, client, onEdit, historySt
           {quiz.source ? <p className="quiz-muted">From {quiz.source}</p> : null}
         </div>
         <div className="quiz-actions">
-          <button type="button" className="quiz-btn" onClick={reshuffle} title="Reshuffle choices">
-            Shuffle
-          </button>
+          {!quiz.preserveOrder && (
+            <button type="button" className="quiz-btn" onClick={reshuffle} title="Reshuffle choices">
+              Shuffle
+            </button>
+          )}
           <button type="button" className="quiz-btn" onClick={onEdit}>
             Edit
           </button>

@@ -133,6 +133,26 @@ Good: "A {{hash map}} stores key-value pairs and gives average O(1) lookup by ha
 Bad: "A hash map {{stores}} key-value pairs and gives {{average}} O(1) lookup." (trivial blanks)
 Bad: "The {{third}} step is to validate it." (no context, unanswerable from memory)`;
 
+export const QUIZ_RECREATION_SYSTEM_PROMPT = `${QUIZ_GENERATION_SYSTEM_PROMPT.split('\nHard rules:')[0].trim()}
+
+Convert the entire quiz source into the schema above. Copy every question and answer choice verbatim and in source order. Preserve all numbers, math symbols, tables, and scenario details. Use the source text of tables in the question body. Remove only layout markers such as page headers, question numbers, and option labels. Put each answer choice on one line. Preserve explicit answer keys exactly. Where the source supplies no key, solve the question and mark the inferred answer for grading. Keep any inferred answer outside the original question or option wording. Do not adapt the difficulty, rewrite statements, or create new questions.`;
+
+export function buildQuizRecreationUserPrompt(input: {
+  topic: string;
+  noteContext?: string;
+  source?: string;
+}): string {
+  return [
+    `Recreate the complete supplied quiz as "Quiz ${input.topic.replace(/^Quiz\s+/i, '')}".`,
+    input.source ? `Set the frontmatter source to ${input.source}.` : '',
+    '',
+    'Quiz source',
+    '-----',
+    input.noteContext?.trim() ?? '',
+    '-----',
+  ].join('\n');
+}
+
 export function buildQuizGenerationUserPrompt(input: {
   topic: string;
   noteContext?: string;

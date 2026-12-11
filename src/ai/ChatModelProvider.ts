@@ -10,6 +10,8 @@ import type {
 } from './types';
 import {
   QUIZ_GENERATION_SYSTEM_PROMPT,
+  QUIZ_RECREATION_SYSTEM_PROMPT,
+  buildQuizRecreationUserPrompt,
   buildQuizGenerationUserPrompt,
 } from './quizGenerationPrompt';
 import { quizDocumentFromModelText } from './quizDocumentFromModelText';
@@ -193,26 +195,29 @@ export class ChatModelProvider implements AiProvider {
   async generateQuiz(request: GenerateQuizRequest): Promise<QuizDocument> {
     const ai = this.bridge();
     const topic = request.topic.trim() || 'Untitled';
-    const userPrompt = buildQuizGenerationUserPrompt({
-      topic,
-      noteContext: request.noteContext
-        ? truncateNoteContext(request.noteContext, 12000)
-        : undefined,
-      source: request.source ?? request.sources?.[0],
-      sources: request.sources,
-      types: request.types,
-      autoComposition: request.autoComposition,
-      sourceIntent: request.sourceIntent,
-      mcqCount: request.mcqCount,
-      clozeCount: request.clozeCount,
-      openCount: request.openCount,
-      codeCount: request.codeCount,
-      difficulty: request.difficulty,
-      customRubric: request.customRubric,
-    });
+    const recreate = request.sourceIntent === 'recreate';
+    const userPrompt = recreate
+      ? buildQuizRecreationUserPrompt(request)
+      : buildQuizGenerationUserPrompt({
+        topic,
+        noteContext: request.noteContext
+          ? truncateNoteContext(request.noteContext, 12000)
+          : undefined,
+        source: request.source ?? request.sources?.[0],
+        sources: request.sources,
+        types: request.types,
+        autoComposition: request.autoComposition,
+        sourceIntent: request.sourceIntent,
+        mcqCount: request.mcqCount,
+        clozeCount: request.clozeCount,
+        openCount: request.openCount,
+        codeCount: request.codeCount,
+        difficulty: request.difficulty,
+        customRubric: request.customRubric,
+      });
 
     const messages: ChatMessage[] = [
-      { role: 'system', content: QUIZ_GENERATION_SYSTEM_PROMPT },
+      { role: 'system', content: recreate ? QUIZ_RECREATION_SYSTEM_PROMPT : QUIZ_GENERATION_SYSTEM_PROMPT },
       { role: 'user', content: userPrompt },
     ];
     const metadata = {
@@ -232,7 +237,7 @@ export class ChatModelProvider implements AiProvider {
       result = await ai.chatCompletions({
         model: this.model,
         messages,
-        temperature: 0.55,
+        temperature: recreate ? 0 : 0.55,
         max_tokens: 16384,
         operation: 'quiz_generation',
         metadata,
@@ -247,7 +252,7 @@ export class ChatModelProvider implements AiProvider {
       result = await ai.chatCompletions({
         model: OPENROUTER_MODEL_LUNA,
         messages,
-        temperature: 0.55,
+        temperature: recreate ? 0 : 0.55,
         max_tokens: 16384,
         operation: 'quiz_generation_fallback',
         metadata: {
@@ -261,21 +266,21 @@ export class ChatModelProvider implements AiProvider {
 
     const title = topic.startsWith('Quiz ') ? topic : `Quiz ${topic}`;
     try {
-      return quizDocumentFromModelText(result.content, title);
+      return quizDocumentFromModelText(result.content, title, recreate);
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       if (this.model === OPENROUTER_MODEL_DEEPSEEK_V4_FLASH && !usedFallback) {
         result = await ai.chatCompletions({
           model: OPENROUTER_MODEL_LUNA,
           messages,
-          temperature: 0.55,
+          temperature: recreate ? 0 : 0.55,
           max_tokens: 16384,
           operation: 'quiz_generation_fallback',
           metadata: { ...metadata, fallbackFrom: this.model, fallbackReason: `Quiz parse failed: ${message}` },
           capture: 'full',
         });
         try {
-          return quizDocumentFromModelText(result.content, title);
+          return quizDocumentFromModelText(result.content, title, recreate);
         } catch (fallbackError) {
           const fallbackMessage = fallbackError instanceof Error ? fallbackError.message : String(fallbackError);
           throw new Error(`DeepSeek response could not be parsed (${message}); Luna fallback also failed (${fallbackMessage}).`);

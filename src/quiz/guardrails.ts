@@ -75,7 +75,7 @@ export function applyQuizGuardrails(doc: QuizDocument, seedInput = doc.title): Q
 
 /** Guardrail + serialize helper for vault writes. */
 export function quizDocumentToMarkdown(doc: QuizDocument, seedInput?: string): string {
-  return serializeQuizMarkdown(applyQuizGuardrails(doc, seedInput));
+  return serializeQuizMarkdown(doc.preserveOrder ? doc : applyQuizGuardrails(doc, seedInput));
 }
 
 export function hasLetterPrefixedOptions(options: McqOption[]): boolean {

@@ -70,6 +70,7 @@ export type QuizDocument = {
   source?: string;
   rubric: string;
   questions: QuizQuestion[];
+  preserveOrder?: boolean;
 };
 
 /** Presented MCQ option with a display letter assigned after shuffle. */

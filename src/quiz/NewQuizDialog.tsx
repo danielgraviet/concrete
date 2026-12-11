@@ -213,7 +213,7 @@ export function NewQuizDialog({
     !analysisPending &&
     !rangesSettling &&
     selected.length > 0 &&
-    totalQuestions > 0 &&
+    (sourceIntent === 'recreate' || totalQuestions > 0) &&
     !rangeInvalid;
 
   useEffect(() => {
@@ -603,12 +603,12 @@ export function NewQuizDialog({
                 Size
               </Text>
               <Text size="1" color="gray">
-                {analyzing ? 'Reading your sources…' : `${totalQuestions} questions`}
+                {analyzing ? 'Reading your sources…' : sourceIntent === 'recreate' ? 'All source questions' : `${totalQuestions} questions`}
               </Text>
             </Flex>
             <SegmentedControl.Root
               value={size === 'custom' ? '' : size}
-              disabled={busy}
+              disabled={busy || sourceIntent === 'recreate'}
               onValueChange={(value) => setSize(value as SizeChoice)}
             >
               {QUIZ_SIZE_PRESETS.map((preset) => (
@@ -619,9 +619,9 @@ export function NewQuizDialog({
             </SegmentedControl.Root>
             <Flex justify="between" align="center" gap="2">
               <Text size="1" color="gray">
-                {mixSummary || 'No questions'} · {difficulty[0].toUpperCase() + difficulty.slice(1)}
-                {sourceIntent === 'recreate' ? ' · recreating source' : sourceIntent === 'similar' ? ' · similar practice' : ''}
-                {size === 'custom' ? ' · custom' : ''}
+                {sourceIntent === 'recreate'
+                  ? 'Original wording and choice order'
+                  : `${mixSummary || 'No questions'} · ${difficulty[0].toUpperCase() + difficulty.slice(1)}${sourceIntent === 'similar' ? ' · similar practice' : ''}${size === 'custom' ? ' · custom' : ''}`}
               </Text>
               <button
                 type="button"
@@ -646,7 +646,7 @@ export function NewQuizDialog({
                         min={0}
                         max={50}
                         value={String(counts[key])}
-                        disabled={busy || analyzing || analysisPending || rangesSettling}
+                        disabled={busy || analyzing || analysisPending || rangesSettling || sourceIntent === 'recreate'}
                         onChange={(e) => setCount(key, Number(e.target.value))}
                       />
                     </label>
@@ -654,7 +654,7 @@ export function NewQuizDialog({
                 </Flex>
                 <SegmentedControl.Root
                   value={difficulty}
-                  disabled={busy}
+                  disabled={busy || sourceIntent === 'recreate'}
                   onValueChange={(value) => setDifficulty(value as QuizDifficulty)}
                 >
                   <SegmentedControl.Item value="easy">Easy</SegmentedControl.Item>

@@ -12,16 +12,17 @@ export function presentQuiz(
   sessionSeed: string,
 ): PresentedQuestion[] {
   const rng = createRng(hashSeed(sessionSeed));
-  return doc.questions.map((q) => presentQuestion(q, rng));
+  return doc.questions.map((q) => presentQuestion(q, rng, doc.preserveOrder));
 }
 
 function presentQuestion(
   question: QuizQuestion,
   rng: () => number,
+  preserveOrder = false,
 ): PresentedQuestion {
   if (question.type !== 'mcq') return question;
 
-  const options = shuffledCopy(question.options, rng).map((opt, index) => ({
+  const options = (preserveOrder ? question.options : shuffledCopy(question.options, rng)).map((opt, index) => ({
     ...opt,
     letter: optionLetter(index),
   }));

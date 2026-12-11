@@ -277,5 +277,6 @@ export function parseQuizMarkdown(markdown: string): QuizDocument {
 
   if (!title) title = 'Quiz';
 
-  return { title, source, rubric, questions };
+  const preserveOrder = frontmatter.preserveOrder === true;
+  return { title, source, rubric, questions, ...(preserveOrder ? { preserveOrder } : {}) };
 }

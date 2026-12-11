@@ -55,6 +55,26 @@ describe('ChatModelProvider on web', () => {
     });
   });
 
+  it('sends the full recreate source and keeps the model choice order', async () => {
+    const source = `${'Study source. '.repeat(1000)}\nQuestion at the end.`;
+    const chat = vi.fn().mockResolvedValue({
+      content: '# Quiz Cells\n\n## Q1 · mcq\n\nQuestion at the end.\n\n- [ ] First\n- [x] Second',
+      model: 'openai/gpt-4o-mini',
+      usage: null,
+    });
+    webBackend(chat);
+    const result = await new ChatModelProvider('openrouter', 'openai/gpt-4o-mini').generateQuiz({
+      topic: 'Cells',
+      sourceIntent: 'recreate',
+      noteContext: source,
+      mcqCount: 3,
+    });
+    const [, prompt] = chat.mock.calls[0][0].messages;
+    expect(prompt.content).toContain(source);
+    expect(prompt.content).not.toContain('Exact composition');
+    expect(result.questions[0]).toMatchObject({ options: [{ text: 'First' }, { text: 'Second' }] });
+  });
+
   it('falls back to Luna on a quiz parse failure (non-proxy error)', async () => {
     const chat = vi
       .fn()
