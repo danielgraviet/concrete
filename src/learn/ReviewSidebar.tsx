@@ -70,7 +70,7 @@ export function ReviewSidebar({ system, onStart, onClose, onCreate, onShare }: P
         {cards.length === 0 ? (
           <div className="srs-empty">
             <strong>No cards yet</strong>
-            <p>Write cards in any note, or open Create cards in the right panel:</p>
+            <p>{onCreate ? 'Use Create flashcard to add a card, or write cards in a note:' : 'Write cards in any note:'}</p>
             <code>Question :: Answer</code>
             <code>Term ::: Definition</code>
             <code>{'The {{answer}} is hidden'}</code>

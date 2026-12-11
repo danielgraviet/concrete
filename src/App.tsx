@@ -30,12 +30,9 @@ import {
   TrashIcon,
   UpdateIcon,
 } from '@radix-ui/react-icons';
-import { WysiwygEditor, useEditorController, type WysiwygEditorHandle } from './editor';
+import { WysiwygEditor, useEditorController } from './editor';
 import { registerPageExitFlush } from './editor/pageExitFlush';
-import { normalizePastedMathMarkdown, preferOneLineDisplayMath } from './editor/math';
 import { noteExportTitle } from './export/prepareNoteMarkdown';
-import type { ChatInsertTarget } from './ai/chat/StudyChatPane';
-import { useChatSessions } from './ai/chat/useChatSessions';
 import { VaultHome } from './vault/VaultHome';
 import {
   askText,
@@ -87,7 +84,6 @@ import {
   writeVaultData,
   deckFilter,
   quizQuestionForCard,
-  NoteCardsPanel,
   QuizReviewToggle,
   ReviewSession,
   ReviewSidebar,
@@ -110,7 +106,6 @@ import {
   parseQuizMarkdown,
   QuizShell,
   type GenerateQuizDialogResult,
-  ProgressPanel,
   quizGradingJobs,
 } from './quiz';
 import { notePathKey, QuizFromNotePrompt, quizSourceFromMarkdown } from './quiz/QuizFromNotePrompt';
@@ -127,10 +122,8 @@ import { AUTO_QUIZ_ANALYSIS_SYSTEM, parseAutoQuizCounts, type AutoQuizAnalysis, 
 import { settingsStore } from './settings';
 import { buildOpenAnswerRubric } from './quiz/openAnswerRubric';
 import { getRecentOpenAnswerSamples } from './quiz/rubricCalibration';
-import { BrandLogo } from './branding/BrandLogo';
 import { getSandboxStatus } from './sandbox';
 import { verifyCodeQuestions } from './quiz/verifyCode';
-import type { AgentProviderId } from './settings';
 // Type-only: share UI lives in src/web/share and is injected by the web entry.
 import type { RequestShare, ShareTarget } from './web/share/types';
 import { ONBOARDING_ENABLED, ProductTour } from './onboarding';
@@ -147,9 +140,6 @@ const GenerateQuizDialog = lazy(() =>
 );
 const NewQuizDialog = lazy(() =>
   import('./quiz/NewQuizDialog').then((m) => ({ default: m.NewQuizDialog })),
-);
-const StudyChatPane = lazy(() =>
-  import('./ai/chat/StudyChatPane').then((m) => ({ default: m.StudyChatPane })),
 );
 
 const demoNotes = [
@@ -172,28 +162,10 @@ const demoContent: Record<string, string> = {
     '# Machine Learning\n\nA topic folder for ML notes, papers, and experiments.\n',
 };
 
-type RailView = 'files' | 'review' | 'ai';
+type RailView = 'files' | 'review';
 type Overlay = 'settings' | 'search' | null;
 
 const LAYOUT_KEY = 'mv:layout';
-const STUDY_CHAT_KEY = 'mv:study-chat';
-const STUDY_CHAT_MIN_WIDTH = 320;
-const STUDY_CHAT_DEFAULT_WIDTH = 440;
-/** Keep at least this much room for the note beside the chat. */
-const STUDY_CHAT_EDITOR_MIN = 320;
-
-function loadStudyChatLayout(): { open: boolean; width: number } {
-  try {
-    const parsed = JSON.parse(localStorage.getItem(STUDY_CHAT_KEY) ?? '{}');
-    return {
-      open: parsed.open === true,
-      width: typeof parsed.width === 'number' ? parsed.width : STUDY_CHAT_DEFAULT_WIDTH,
-    };
-  } catch {
-    return { open: false, width: STUDY_CHAT_DEFAULT_WIDTH };
-  }
-}
-
 const SIDEBAR_WIDTH_KEY = 'mv:sidebar-width';
 const SIDEBAR_MIN_WIDTH = 200;
 const SIDEBAR_DEFAULT_WIDTH = 248;
@@ -241,23 +213,20 @@ function readRecentFiles(vaultRoot: string): string[] {
 
 type LayoutState = {
   sidebarOpen: boolean;
-  rightOpen: boolean;
   focusMode: boolean;
 };
 
 function loadLayout(): LayoutState {
   try {
     const raw = localStorage.getItem(LAYOUT_KEY);
-    if (!raw) return { sidebarOpen: true, rightOpen: false, focusMode: false };
+    if (!raw) return { sidebarOpen: true, focusMode: false };
     const parsed = JSON.parse(raw) as Partial<LayoutState>;
     return {
       sidebarOpen: parsed.sidebarOpen !== false,
-      // Right panel starts collapsed unless user opened it.
-      rightOpen: parsed.rightOpen === true,
       focusMode: false,
     };
   } catch {
-    return { sidebarOpen: true, rightOpen: false, focusMode: false };
+    return { sidebarOpen: true, focusMode: false };
   }
 }
 
@@ -334,18 +303,10 @@ export default function App({ accountSlot, onShare }: { accountSlot?: ReactNode;
   const findInputRef = useRef<HTMLInputElement>(null);
   const [rail, setRail] = useState<RailView>('files');
   const [overlay, setOverlay] = useState<Overlay>(null);
-  const [aiChatOpen, setAiChatOpen] = useState(() => loadStudyChatLayout().open);
-  const [chatWidth, setChatWidth] = useState(() => loadStudyChatLayout().width);
-  const [aiSeedPrompt, setAiSeedPrompt] = useState<string | null>(null);
-  const [chatQuote, setChatQuote] = useState<string | null>(null);
-  const [chatFocusToken, setChatFocusToken] = useState(0);
-  const editorRef = useRef<WysiwygEditorHandle>(null);
-  const editorSplitRef = useRef<HTMLDivElement>(null);
   const [sidebarWidth, setSidebarWidth] = useState(() => loadSidebarWidth());
   const appShellRef = useRef<HTMLDivElement>(null);
   const [reviewRun, setReviewRun] = useState<{ id: number; session: ReviewSession; deck: Deck; paused: boolean } | null>(null);
   const [createCardsOpen, setCreateCardsOpen] = useState(false);
-  const [createCardsStandalone, setCreateCardsStandalone] = useState(false);
   const [layout, setLayout] = useState<LayoutState>(() => loadLayout());
   const [generateQuizOpen, setGenerateQuizOpen] = useState(false);
   const [quizJob, setQuizJob] = useState<
@@ -371,10 +332,6 @@ export default function App({ accountSlot, onShare }: { accountSlot?: ReactNode;
   const [existingQuizSources, setExistingQuizSources] = useState<ReadonlyMap<string, ExistingSourceQuiz>>(() => new Map());
   const [quizSourceIndexReady, setQuizSourceIndexReady] = useState(false);
   const [quizSourceScan, setQuizSourceScan] = useState(0);
-  const [agentProviderId, setAgentProviderId] = useState<AgentProviderId>(
-    () => settingsStore.get().agentProviderId,
-  );
-  const [agentModelId, setAgentModelId] = useState(() => settingsStore.get().agentModelId);
   const [isOnline, setIsOnline] = useState(() => typeof navigator === 'undefined' || navigator.onLine);
   const [editorRevision, setEditorRevision] = useState(0);
 
@@ -389,40 +346,6 @@ export default function App({ accountSlot, onShare }: { accountSlot?: ReactNode;
       window.removeEventListener('offline', handleOffline);
     };
   }, []);
-
-  const openAiChat = (seed?: string) => {
-    if (seed?.trim()) setAiSeedPrompt(seed.trim());
-    setAiChatOpen(true);
-    setChatFocusToken((n) => n + 1);
-  };
-
-  useEffect(() => {
-    try {
-      localStorage.setItem(STUDY_CHAT_KEY, JSON.stringify({ open: aiChatOpen, width: chatWidth }));
-    } catch {
-      // Storage unavailable — layout resets next launch.
-    }
-  }, [aiChatOpen, chatWidth]);
-
-  /** Drag the divider between note and chat. */
-  const startChatResize = (event: ReactPointerEvent<HTMLDivElement>) => {
-    const split = editorSplitRef.current;
-    if (!split) return;
-    event.preventDefault();
-    const bounds = split.getBoundingClientRect();
-    const onMove = (move: PointerEvent) => {
-      const max = Math.max(STUDY_CHAT_MIN_WIDTH, bounds.width - STUDY_CHAT_EDITOR_MIN);
-      setChatWidth(Math.round(Math.min(max, Math.max(STUDY_CHAT_MIN_WIDTH, bounds.right - move.clientX))));
-    };
-    const onUp = () => {
-      window.removeEventListener('pointermove', onMove);
-      window.removeEventListener('pointerup', onUp);
-      document.body.classList.remove('study-chat-resizing');
-    };
-    document.body.classList.add('study-chat-resizing');
-    window.addEventListener('pointermove', onMove);
-    window.addEventListener('pointerup', onUp);
-  };
 
   useEffect(() => {
     try {
@@ -459,8 +382,6 @@ export default function App({ accountSlot, onShare }: { accountSlot?: ReactNode;
 
   const setSidebarOpen = (sidebarOpen: boolean) =>
     setLayout((current) => ({ ...current, sidebarOpen, focusMode: false }));
-  const setRightOpen = (rightOpen: boolean) =>
-    setLayout((current) => ({ ...current, rightOpen, focusMode: false }));
   const toggleFocusMode = () =>
     setLayout((current) => ({ ...current, focusMode: !current.focusMode }));
 
@@ -471,50 +392,24 @@ export default function App({ accountSlot, onShare }: { accountSlot?: ReactNode;
   }, [onboarding, onboardingStep]);
 
   useEffect(() => {
-    localStorage.setItem(
-      LAYOUT_KEY,
-      JSON.stringify({
-        sidebarOpen: layout.sidebarOpen,
-        rightOpen: layout.rightOpen,
-      }),
-    );
-  }, [layout.sidebarOpen, layout.rightOpen]);
+    localStorage.setItem(LAYOUT_KEY, JSON.stringify({ sidebarOpen: layout.sidebarOpen }));
+  }, [layout.sidebarOpen]);
 
-  // Below these widths the sidebar/right-panel grid tracks no longer fit beside the
-  // editor's 360px floor, so auto-collapse them (like a half-screen window snap) rather
-  // than letting the layout clip. Only panels we closed automatically get reopened when
-  // the window widens again — a manual collapse made by the user is left alone.
   useEffect(() => {
-    const RIGHT_PANEL_COLLAPSE_WIDTH = 920;
-    const SIDEBAR_COLLAPSE_WIDTH = 700;
-    const autoCollapsed = { sidebar: false, right: false };
-
+    let autoCollapsed = false;
     const handleResize = () => {
-      const width = window.innerWidth;
+      const narrow = window.innerWidth < 700;
       setLayout((current) => {
         if (current.focusMode) return current;
-        let { sidebarOpen, rightOpen } = current;
-
-        if (width < RIGHT_PANEL_COLLAPSE_WIDTH && rightOpen) {
-          rightOpen = false;
-          autoCollapsed.right = true;
-        } else if (width >= RIGHT_PANEL_COLLAPSE_WIDTH && !rightOpen && autoCollapsed.right) {
-          rightOpen = true;
-          autoCollapsed.right = false;
+        if (narrow && current.sidebarOpen) {
+          autoCollapsed = true;
+          return { ...current, sidebarOpen: false };
         }
-
-        if (width < SIDEBAR_COLLAPSE_WIDTH && sidebarOpen) {
-          sidebarOpen = false;
-          autoCollapsed.sidebar = true;
-        } else if (width >= SIDEBAR_COLLAPSE_WIDTH && !sidebarOpen && autoCollapsed.sidebar) {
-          sidebarOpen = true;
-          autoCollapsed.sidebar = false;
+        if (!narrow && !current.sidebarOpen && autoCollapsed) {
+          autoCollapsed = false;
+          return { ...current, sidebarOpen: true };
         }
-
-        if (sidebarOpen === current.sidebarOpen && rightOpen === current.rightOpen) {
-          return current;
-        }
-        return { ...current, sidebarOpen, rightOpen };
+        return current;
       });
     };
 
@@ -526,7 +421,7 @@ export default function App({ accountSlot, onShare }: { accountSlot?: ReactNode;
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       const meta = event.metaKey || event.ctrlKey;
-      if (meta && !event.shiftKey && event.key.toLowerCase() === 'f' && selectedRef.current) {
+      if (meta && !event.shiftKey && event.key.toLowerCase() === 'f' && !createCardsOpen && selectedRef.current) {
         event.preventDefault();
         setFindOpen(true);
         requestAnimationFrame(() => findInputRef.current?.focus());
@@ -543,29 +438,6 @@ export default function App({ accountSlot, onShare }: { accountSlot?: ReactNode;
         toggleFocusMode();
         return;
       }
-      // Primary-modifier + J toggles Study Chat.
-      if (meta && !event.shiftKey && event.key.toLowerCase() === 'j') {
-        event.preventDefault();
-        setAiChatOpen((open) => {
-          if (!open) setChatFocusToken((n) => n + 1);
-          return !open;
-        });
-        return;
-      }
-      // Primary-modifier + L asks Study Chat about the selected note text.
-      if (meta && !event.shiftKey && event.key.toLowerCase() === 'l') {
-        const target = event.target as HTMLElement | null;
-        if (!target?.closest?.('.editor-wrap')) return;
-        event.preventDefault();
-        const selection =
-          editorRef.current?.getSelectionMarkdown().trim() ||
-          window.getSelection()?.toString().trim() ||
-          '';
-        if (selection) setChatQuote(selection);
-        setAiChatOpen(true);
-        setChatFocusToken((n) => n + 1);
-        return;
-      }
       if (event.key === 'Escape') {
         if (overlay === 'settings' || overlay === 'search') {
           event.preventDefault();
@@ -575,19 +447,17 @@ export default function App({ accountSlot, onShare }: { accountSlot?: ReactNode;
         if (layout.focusMode) {
           event.preventDefault();
           setLayout((current) => ({ ...current, focusMode: false }));
+        } else if (createCardsOpen) {
+          event.preventDefault();
+          setCreateCardsOpen(false);
         }
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [layout.focusMode, overlay]);
+  }, [createCardsOpen, layout.focusMode, overlay]);
 
   const selectRail = (next: RailView) => {
-    if (next === 'ai') {
-      if (aiChatOpen) setAiChatOpen(false);
-      else openAiChat();
-      return;
-    }
     if (layout.focusMode) {
       setLayout((current) => ({ ...current, focusMode: false, sidebarOpen: true }));
       setRail(next);
@@ -753,16 +623,11 @@ export default function App({ accountSlot, onShare }: { accountSlot?: ReactNode;
     return Boolean(card && review.store.isActive(card));
   };
   const searchIndex = useMemo(() => new SearchIndex(), [root]);
-  const chatSessions = useChatSessions(root, files);
 
   useEffect(() => {
     const settings = settingsStore.hydrate();
-    setAgentProviderId(settings.agentProviderId);
-    setAgentModelId(settings.agentModelId);
     aiClient.setProvider(resolveAiProvider(settings));
     const unsub = settingsStore.subscribe((next) => {
-      setAgentProviderId(next.agentProviderId);
-      setAgentModelId(next.agentModelId);
       aiClient.setProvider(resolveAiProvider(next));
     });
 
@@ -1153,7 +1018,7 @@ export default function App({ accountSlot, onShare }: { accountSlot?: ReactNode;
     }
     setSelected(name);
     setTreeFocus({ kind: 'file', path: name });
-    if (isQuizPath(name)) setCreateCardsOpen(false);
+    setCreateCardsOpen(false);
     // Keep activeFolder as the last explicit folder/root click — don't
     // inherit a note's parent (that forced "New folder" into ML etc.).
     const cached = contents[name] ?? demoContent[name];
@@ -1415,7 +1280,7 @@ export default function App({ accountSlot, onShare }: { accountSlot?: ReactNode;
 
     // Close dialog immediately — generation continues in the background.
     setGenerateQuizOpen(false);
-    if (onboarding && onboardingStep === 4) setOnboardingStep(5);
+    if (onboarding && onboardingStep === 3) setOnboardingStep(4);
     const jobId = ++quizJobRef.current;
     setQuizJob({ status: 'running', title: titled });
 
@@ -1580,6 +1445,7 @@ export default function App({ accountSlot, onShare }: { accountSlot?: ReactNode;
     const cards = reviewIndex.all().filter(deckFilter(deck));
     const session = new ReviewSession(cards, review.store, review.scheduler, review.settings, Date.now());
     setReviewRun({ id: Date.now(), session, deck, paused: false });
+    setCreateCardsOpen(false);
     setLayout((current) => ({ ...current, focusMode: false }));
   };
 
@@ -1682,29 +1548,6 @@ export default function App({ accountSlot, onShare }: { accountSlot?: ReactNode;
     }
     reviewIndex.update(path, result.markdown);
     return null;
-  };
-
-  /** Study Chat → note: at the caret (live editor) or appended to the end. */
-  const insertFromChat = (markdown: string, target: ChatInsertTarget) => {
-    const path = selected;
-    const md = markdown.trim();
-    if (!path || !md) return;
-    const editor = editorRef.current;
-    // An empty note has no caret to restore, so it takes the append path.
-    if (target === 'cursor' && editor && controller.content.trim()) {
-      editor.insertMarkdown(md);
-      return;
-    }
-    const base = controller.content.replace(/\s+$/, '');
-    const addition = preferOneLineDisplayMath(normalizePastedMathMarkdown(md));
-    const next = base ? `${base}\n\n${addition}\n` : `${addition}\n`;
-    controller.setContent(next);
-    setContents((prev) => ({ ...prev, [path]: next }));
-    setEditorRevision((n) => n + 1);
-    requestAnimationFrame(() => {
-      const wrap = document.querySelector<HTMLElement>('.editor-wrap');
-      if (wrap) wrap.scrollTop = wrap.scrollHeight;
-    });
   };
 
   const addFolderCard = async (input: LinkedCardInput, folder: string) => {
@@ -1827,17 +1670,9 @@ export default function App({ accountSlot, onShare }: { accountSlot?: ReactNode;
   }, [root, review.revision, selected, editorRevision]);
 
   const openCreateCards = () => {
-    if (selected && isQuizPath(selected)) return;
+    if (controller.isDirty) void controller.persistence.flush();
+    setFindOpen(false);
     setCreateCardsOpen(true);
-    setCreateCardsStandalone(false);
-    setRightOpen(true);
-    setLayout((current) => ({ ...current, focusMode: false }));
-  };
-
-  const openQuickCreate = () => {
-    setCreateCardsStandalone(true);
-    setCreateCardsOpen(true);
-    setRightOpen(true);
     setLayout((current) => ({ ...current, focusMode: false }));
   };
 
@@ -2130,7 +1965,8 @@ export default function App({ accountSlot, onShare }: { accountSlot?: ReactNode;
 
   const saved = !controller.isDirty;
   const reviewDueCount = review.due.newCount + review.due.learning + review.due.review;
-  const reviewing = Boolean(reviewRun && !reviewRun.paused);
+  const reviewing = Boolean(reviewRun && !reviewRun.paused && !createCardsOpen);
+  const cardSource = selected && !isQuizPath(selected) && !isDocumentFileName(selected) ? selected : '';
   useEffect(() => {
     if (!findOpen) {
       findRangesRef.current = [];
@@ -2168,8 +2004,6 @@ export default function App({ accountSlot, onShare }: { accountSlot?: ReactNode;
     'app-shell',
     layout.focusMode ? 'focus-mode' : '',
     !layout.focusMode && !layout.sidebarOpen ? 'sidebar-collapsed' : '',
-    !layout.focusMode && !layout.rightOpen ? 'right-collapsed' : '',
-    !layout.focusMode && layout.rightOpen && createCardsOpen ? 'create-cards-open' : '',
   ]
     .filter(Boolean)
     .join(' ');
@@ -2269,7 +2103,7 @@ export default function App({ accountSlot, onShare }: { accountSlot?: ReactNode;
           <ReviewSidebar
             system={review}
             onStart={(deck) => void startReview(deck)}
-            onCreate={openQuickCreate}
+            onCreate={openCreateCards}
             onClose={() => setSidebarOpen(false)}
             onShare={
               requestShare
@@ -2395,7 +2229,7 @@ export default function App({ accountSlot, onShare }: { accountSlot?: ReactNode;
           )}
           <OpenTabsBar
             tabs={openTabs}
-            selected={selected}
+            selected={createCardsOpen ? '' : selected}
             previewTab={previewTab}
             dirtyPath={!saved ? selected : null}
             reviewLabel={reviewRun?.deck.label ?? null}
@@ -2404,9 +2238,10 @@ export default function App({ accountSlot, onShare }: { accountSlot?: ReactNode;
             onPin={(path) => select(path)}
             onRename={(path, name) => void renameTreeItem(path, 'file', name)}
             onClose={closeOpenTab}
-            onResumeReview={() =>
-              setReviewRun((current) => (current ? { ...current, paused: false } : current))
-            }
+            onResumeReview={() => {
+              setCreateCardsOpen(false);
+              setReviewRun((current) => (current ? { ...current, paused: false } : current));
+            }}
             onEndReview={() => setReviewRun(null)}
           />
           <div className="tab-spacer" />
@@ -2422,24 +2257,7 @@ export default function App({ accountSlot, onShare }: { accountSlot?: ReactNode;
             >
               {layout.focusMode ? <ExitFullScreenIcon width={16} height={16} /> : <EnterFullScreenIcon width={16} height={16} />}
             </IconButton>
-            {!layout.focusMode && (
-              <IconButton
-                type="button"
-                size="2"
-                variant="ghost"
-                color="gray"
-                highContrast
-                aria-label={layout.rightOpen ? 'Hide right panel' : 'Show right panel'}
-                onClick={() => setRightOpen(!layout.rightOpen)}
-              >
-                {layout.rightOpen ? (
-                  <ChevronRightIcon width={16} height={16} />
-                ) : (
-                  <ChevronLeftIcon width={16} height={16} />
-                )}
-              </IconButton>
-            )}
-            {shareTreeItem && !reviewing && selected && /\.md$/i.test(selected) ? (
+            {shareTreeItem && !createCardsOpen && !reviewing && selected && /\.md$/i.test(selected) ? (
               <IconButton
                 type="button"
                 size="2"
@@ -2453,8 +2271,8 @@ export default function App({ accountSlot, onShare }: { accountSlot?: ReactNode;
                 <Share1Icon width={16} height={16} />
               </IconButton>
             ) : null}
-            {!reviewing && isQuizPath(selected) ? <QuizReviewToggle system={review} path={selected} /> : null}
-            {!reviewing && !isQuizPath(selected) && selected ? (
+            {!createCardsOpen && !reviewing && isQuizPath(selected) ? <QuizReviewToggle system={review} path={selected} /> : null}
+            {!createCardsOpen && !reviewing && !isQuizPath(selected) && selected ? (
               <Button
                 size="1"
                 highContrast
@@ -2468,10 +2286,8 @@ export default function App({ accountSlot, onShare }: { accountSlot?: ReactNode;
             ) : null}
           </Flex>
         </div>
-        <div className="editor-split" ref={editorSplitRef}>
-        <div className="editor-stage">
-        <div className={`editor-wrap${isDocumentFileName(selected) ? ' pdf-editor-wrap' : ''}`}>
-          {selected && findOpen ? (
+        <div className={`editor-wrap${createCardsOpen ? ' flashcard-editor-wrap' : isDocumentFileName(selected) ? ' pdf-editor-wrap' : ''}`}>
+          {!createCardsOpen && selected && findOpen ? (
             <div className="find-bar" role="search">
               <input
                 ref={findInputRef}
@@ -2520,7 +2336,18 @@ export default function App({ accountSlot, onShare }: { accountSlot?: ReactNode;
               <button type="button" onClick={() => setFindOpen(false)} aria-label="Close find">×</button>
             </div>
           ) : null}
-          {reviewRun && !reviewRun.paused ? (
+          {createCardsOpen ? (
+            <CreateCardsPanel
+              client={aiClient}
+              path={cardSource}
+              folders={vault.folders}
+              selectedFolder={activeFolder || parentDir(selected)}
+              content={cardSource ? controller.content : ''}
+              onAdd={addFolderCard}
+              onAddMany={addFolderCards}
+              onClose={() => setCreateCardsOpen(false)}
+            />
+          ) : reviewRun && !reviewRun.paused ? (
             <ReviewView
               key={reviewRun.id}
               session={reviewRun.session}
@@ -2574,7 +2401,6 @@ export default function App({ accountSlot, onShare }: { accountSlot?: ReactNode;
           ) : (
             <>
               <WysiwygEditor
-                ref={editorRef}
                 className="wysiwyg"
                 documentId={selected}
                 vaultRoot={root ?? undefined}
@@ -2600,106 +2426,15 @@ export default function App({ accountSlot, onShare }: { accountSlot?: ReactNode;
             </>
           )}
         </div>
-        <button
-          type="button"
-          className={aiChatOpen ? 'study-chat-launcher active' : 'study-chat-launcher'}
-          aria-label={`Study chat (${shortcut('J')})`}
-          title={`Study chat (${shortcut('J')})`}
-          aria-pressed={aiChatOpen}
-          onClick={() => selectRail('ai')}
-        >
-          <BrandLogo logo="triple-c" />
-        </button>
-        </div>
-        {aiChatOpen ? (
-          <>
-            <div
-              className="study-chat-resizer"
-              role="separator"
-              aria-orientation="vertical"
-              aria-label="Resize chat"
-              onPointerDown={startChatResize}
-              onDoubleClick={() => setChatWidth(STUDY_CHAT_DEFAULT_WIDTH)}
-            />
-            <div className="study-chat-column" style={{ width: chatWidth }}>
-              <Suspense fallback={null}>
-                <StudyChatPane
-                  client={aiClient}
-                  notePath={selected}
-                  noteContent={isDocumentFileName(selected) ? '' : controller.content}
-                  vaultRoot={root}
-                  sessions={chatSessions}
-                  agentProviderId={agentProviderId}
-                  agentModelId={agentModelId}
-                  canInsert={Boolean(selected) && !isQuizPath(selected) && !isDocumentFileName(selected) && !reviewing}
-                  onInsert={insertFromChat}
-                  onClose={() => setAiChatOpen(false)}
-                  seedPrompt={aiSeedPrompt}
-                  onSeedConsumed={() => setAiSeedPrompt(null)}
-                  pendingQuote={chatQuote}
-                  onQuoteConsumed={() => setChatQuote(null)}
-                  focusToken={chatFocusToken}
-                  onBeforeAgentRun={async () => {
-                    if (controller.isDirty) await controller.persistence.flush();
-                  }}
-                  onAfterAgentRun={async () => {
-                    if (!root || !selected) return;
-                    try {
-                      const text = await VaultService.read(root, selected);
-                      setContents((prev) => ({ ...prev, [selected]: text }));
-                      controller.loadContent(text);
-                      controller.markSaved();
-                      setEditorRevision((n) => n + 1);
-                    } catch {
-                      // Watcher may still pick up the change.
-                    }
-                  }}
-                />
-              </Suspense>
-            </div>
-          </>
-        ) : null}
-        </div>
         <footer className="statusbar">
-          {selected ? <><span>{controller.content.length} characters</span><span>•</span></> : null}
+          {selected && !createCardsOpen ? <><span>{controller.content.length} characters</span><span>•</span></> : null}
           <span>{root ? (getBackend().target === 'web' ? 'Saved to cloud' : 'Saved to disk') : 'In-memory demo'}</span>
           {!isOnline ? <span className="airplane-mode-status" role="status" aria-label="Airplane mode: offline"><span aria-hidden="true">✈</span> Airplane mode</span> : null}
           <span className="status-spacer" />
-          {layout.focusMode ? <span>Focus mode · Esc to exit</span> : selected ? <span>{saved ? 'Saved' : 'Editing'}</span> : null}
+          {layout.focusMode ? <span>Focus mode · Esc to exit</span> : selected && !createCardsOpen ? <span>{saved ? 'Saved' : 'Editing'}</span> : null}
           {accountSlot}
         </footer>
       </main>
-
-      <aside className="right-panel" aria-hidden={!layout.rightOpen || layout.focusMode}>
-        {createCardsOpen && (!selected || !isQuizPath(selected)) ? (
-          <CreateCardsPanel
-            client={aiClient}
-            path={createCardsStandalone ? '' : selected || ''}
-            folders={vault.folders}
-            selectedFolder={activeFolder || parentDir(selected)}
-            content={controller.content}
-            onAdd={addFolderCard}
-            onAddMany={addFolderCards}
-            onClose={() => { setCreateCardsOpen(false); setCreateCardsStandalone(false); }}
-          />
-        ) : (
-          <>
-            {selected && !isQuizPath(selected) && !isDocumentFileName(selected) ? (
-              <div className="panel-section">
-                <NoteCardsPanel
-                  system={review}
-                  path={selected}
-                  onReview={() => void startReview({ kind: 'note', label: noteTitle(selected), path: selected })}
-                  onCreate={openCreateCards}
-                />
-              </div>
-            ) : null}
-            <div className="panel-section">
-              <ProgressPanel store={quizHistory} activityStore={dailyActivity} folder={parentDir(selected)} />
-            </div>
-          </>
-        )}
-      </aside>
 
       {generateQuizOpen && (
         <Suspense fallback={null}>
@@ -2840,9 +2575,8 @@ export default function App({ accountSlot, onShare }: { accountSlot?: ReactNode;
           className={`mv-overlay mv-onboarding-overlay ${
             onboardingStep === 2 ||
             onboardingStep === 1 ||
-            (onboardingStep === 3 && aiChatOpen) ||
-            onboardingStep === 4 ||
-            onboardingStep === 5
+            onboardingStep === 3 ||
+            onboardingStep === 4
               ? 'mv-onboarding-interactive'
               : ''
           }`}
@@ -2857,8 +2591,7 @@ export default function App({ accountSlot, onShare }: { accountSlot?: ReactNode;
             stepIndex={onboardingStep}
             canAdvance={walkthroughNoteCreated}
             onStepIndexChange={(nextStep) => {
-              if (onboardingStep === 3 && nextStep === 4) setAiChatOpen(false);
-              if (onboardingStep === 5 && nextStep === 6) {
+              if (onboardingStep === 4 && nextStep === 5) {
                 setRail('files');
                 setLayout((current) => ({ ...current, sidebarOpen: true, focusMode: false }));
               }
@@ -2867,13 +2600,11 @@ export default function App({ accountSlot, onShare }: { accountSlot?: ReactNode;
             excludeWelcome={selected.toLowerCase().split('/').pop() === 'welcome.md'}
             seededReviewCards={seededReviewCards}
             targetOverride={
-              onboardingStep === 3 && aiChatOpen
-                ? '.study-chat-column'
-                : onboardingStep === 4 && generateQuizOpen
-                  ? '.generate-quiz-panel'
-                  : onboardingStep === 5 && rail === 'review' && layout.sidebarOpen
-                    ? '.srs-sidebar'
-                    : undefined
+              onboardingStep === 3 && generateQuizOpen
+                ? '.generate-quiz-panel'
+                : onboardingStep === 4 && rail === 'review' && layout.sidebarOpen
+                  ? '.srs-sidebar'
+                  : undefined
             }
             onFinished={() => {
               localStorage.setItem('mv:onboarding-complete', '1');
