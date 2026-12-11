@@ -208,7 +208,7 @@ export function buildQuizGenerationUserPrompt(input: {
   }
 
   if (input.sourceIntent === 'recreate') {
-    parts.push('SOURCE INTENT: Recreate this quiz. Preserve every explicit source question and its order as closely as possible, including its correct answer. Convert only what is necessary to represent it in the required Concrete quiz format. Do not invent, omit, or replace questions.');
+    parts.push('SOURCE INTENT: Recreate this quiz. Preserve every explicit source question and its order as closely as possible, including its correct answer. Convert only what is necessary to represent it in the required Concrete quiz format. Do not invent, omit, or replace questions. If question numbers have gaps, use answer-key entries only for question numbers present in the source.');
   } else if (input.sourceIntent === 'similar') {
     parts.push('SOURCE INTENT: Create similar practice. Treat explicit source questions as examples of the skills, concepts, and difficulty to practice. Write new questions; do not copy their stems, options, examples, numbers, or answer patterns.');
   }
