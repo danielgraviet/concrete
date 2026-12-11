@@ -113,7 +113,7 @@ import { QuizHistoryStore } from './quiz';
 import { DailyActivityStore } from './quiz/dailyActivity';
 import { buildPdfContext, cleanPdfPages, parsePageRange } from './quiz/pdfContext';
 import { importQuizSource, loadQuizSourceContext, type ImportedSource } from './quiz/quizSources';
-import { verifyRecreatedQuiz } from './quiz/recreateQuiz';
+import { preparePdfRecreation, verifyRecreatedQuiz } from './quiz/recreateQuiz';
 import { quizSaveFolder } from './quiz/newQuiz';
 import { useProgressSync } from './quiz/useProgressSync';
 import { createVaultSourceStore, maxStoredSourceBytes } from './quiz/vaultSourceStore';
@@ -1299,10 +1299,22 @@ export default function App({ accountSlot, onShare }: { accountSlot?: ReactNode;
       const perSource = recreate ? Infinity : Math.floor(QUIZ_CONTEXT_CHARS / sourcePaths.length) - 200;
       const chunks: string[] = [];
       const sourceBodies: string[] = [];
+      const pdfSourcesWithOmissions = new Set<number>();
+      let omittedPdfQuestions = 0;
       for (const path of sourcePaths) {
-        const body = await loadSourceText(path, result.pageRanges[path] ?? '', perSource);
+        let body = await loadSourceText(path, result.pageRanges[path] ?? '', perSource);
+        if (recreate && isPdfFileName(path)) {
+          const prepared = preparePdfRecreation(body);
+          omittedPdfQuestions += prepared.omitted;
+          body = prepared.text;
+          if (!body) continue;
+          if (prepared.omitted) pdfSourcesWithOmissions.add(sourceBodies.length);
+        }
         sourceBodies.push(body);
         chunks.push(`### File: ${path}\n\n${body.trim()}`);
+      }
+      if (!sourceBodies.length && omittedPdfQuestions) {
+        throw new Error('Every extracted question has at least one answer choice with missing text. If the choices are images, use a text version of the PDF or transcribe them into a note.');
       }
       const noteContext = [recreate ? undefined : result.sourceQuizContext, chunks.join('\n\n-----\n\n')]
         .filter(Boolean)
@@ -1336,7 +1348,7 @@ export default function App({ accountSlot, onShare }: { accountSlot?: ReactNode;
         sourceIntent: result.sourceIntent,
       });
       const verification = recreate
-        ? { doc: verifyRecreatedQuiz(generated, sourceBodies), unverified: 0 }
+        ? { doc: verifyRecreatedQuiz(generated, sourceBodies, pdfSourcesWithOmissions), unverified: 0 }
         : await verifyCodeQuestions(generated, sandboxProviderId);
       const doc = verification.doc;
       if (!recreate) {
@@ -1395,7 +1407,9 @@ export default function App({ accountSlot, onShare }: { accountSlot?: ReactNode;
       if (quizJobRef.current === jobId) {
         const keptCode = doc.questions.filter((question) => question.type === 'code').length;
         const note =
-          !recreate && quizSettings.codeCount > 0 && keptCode < quizSettings.codeCount
+          omittedPdfQuestions > 0
+            ? `Skipped ${omittedPdfQuestions} PDF ${omittedPdfQuestions === 1 ? 'question' : 'questions'} with missing answer choice text.`
+            : !recreate && quizSettings.codeCount > 0 && keptCode < quizSettings.codeCount
             ? `${keptCode} of ${quizSettings.codeCount} code questions passed verification.`
             : verification.unverified > 0
               ? 'Code answers are unverified — start Docker to check them.'

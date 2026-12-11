@@ -1,8 +1,9 @@
 import type { QuizDocument, QuizQuestion } from './types';
 
 const NUMBERED_QUESTION = /^[ \t]*(?:Question[ \t]+)?(\d+)[.):][ \t]+(?=\S)/gim;
-const OPTION_LABEL = /^[ \t]*(?:\(([A-Z])\)|([A-Z])[.)])[ \t]+(?=\S)/gm;
+const OPTION_LABEL = /^[ \t]*(?:\(([A-Z])\)|([A-Z])[.)])(?:[ \t]+|(?=[\r\n]|$))/gm;
 const ANSWER_KEY_HEADING = /^[ \t]*(?:#{1,6}[ \t]+)?(?:answer key|answers|solutions)[ \t]*:?[ \t]*$/im;
+const PAGE_MARKER = /^\[(?:p\. |slide )\d+\][ \t]*$/gim;
 
 function normalize(text: string): string {
   return text.replace(/\s+/g, ' ').trim();
@@ -13,15 +14,52 @@ function questionText(question: QuizQuestion): string {
   return question.prompt;
 }
 
+function answerKeyChoice(key: string, questionNumber: string): string | undefined {
+  return new RegExp(`(?:^|\\s)${questionNumber}[.):][ \\t]*\\(?([A-Z])\\)?(?=\\s|$)`, 'im')
+    .exec(key)?.[1].toUpperCase();
+}
+
+/** Omit PDF questions with evidence that extraction dropped a choice. */
+export function preparePdfRecreation(source: string): { text: string; omitted: number } {
+  const keyStart = source.search(ANSWER_KEY_HEADING);
+  const body = keyStart < 0 ? source : source.slice(0, keyStart);
+  const questions = [...body.matchAll(NUMBERED_QUESTION)];
+  const kept: string[] = [];
+  let omitted = 0;
+  questions.forEach((question, index) => {
+    const block = body.slice(question.index, questions[index + 1]?.index);
+    const choices = [...block.matchAll(OPTION_LABEL)];
+    const hasEmptyChoice = choices.some((choice, i) =>
+      !block.slice(choice.index + choice[0].length, choices[i + 1]?.index).replace(PAGE_MARKER, '').trim(),
+    );
+    const expected = keyStart < 0 ? undefined : answerKeyChoice(source.slice(keyStart), question[1]);
+    const missingKeyedChoice = expected && choices.length > 0 &&
+      !choices.some((choice) => (choice[1] ?? choice[2]) === expected);
+    if (hasEmptyChoice || missingKeyedChoice) omitted += 1;
+    else kept.push(block);
+  });
+  if (!omitted) return { text: source, omitted };
+  if (!kept.length) return { text: '', omitted };
+  return {
+    text: body.slice(0, questions[0].index) + kept.join('') + (keyStart < 0 ? '' : source.slice(keyStart)),
+    omitted,
+  };
+}
+
 /** Validate before saving. Numbered sources also give us independent question and choice counts. */
-export function verifyRecreatedQuiz(doc: QuizDocument, sources: string[]): QuizDocument {
+export function verifyRecreatedQuiz(
+  doc: QuizDocument,
+  sources: string[],
+  pdfSourcesWithOmissions: ReadonlySet<number> = new Set(),
+): QuizDocument {
   const sections = sources.map((source) => {
-    const prepared = source.replace(/^\[(?:p\. |slide )\d+\][ \t]*$/gim, '');
+    const prepared = source.replace(PAGE_MARKER, '');
     return prepared.split(ANSWER_KEY_HEADING, 2);
   });
   const numbered = sections.map(([body]) => [...body.matchAll(NUMBERED_QUESTION)]);
-  const hasNumberedSources = numbered.every((matches) =>
-    matches.length > 0 && matches.every((match, i) => i === 0 || Number(match[1]) === Number(matches[i - 1][1]) + 1),
+  const hasNumberedSources = numbered.every((matches, sourceIndex) =>
+    matches.length > 0 && (pdfSourcesWithOmissions.has(sourceIndex) ||
+      matches.every((match, i) => i === 0 || Number(match[1]) === Number(matches[i - 1][1]) + 1)),
   );
 
   const blocks = sections.flatMap(([body, key], sourceIndex) =>
@@ -69,9 +107,8 @@ export function verifyRecreatedQuiz(doc: QuizDocument, sources: string[]): QuizD
         matchText(choice.text, `answer choice ${i + 1}`);
       });
       if (block?.key && options.length) {
-        const keyEntry = new RegExp(`(?:^|\\s)${block.number}[.):][ \\t]*\\(?([A-Z])\\)?(?=\\s|$)`, 'im').exec(block.key);
-        if (keyEntry) {
-          const expected = keyEntry[1].toUpperCase();
+        const expected = answerKeyChoice(block.key, block.number);
+        if (expected) {
           if (question.options.some((choice, i) => choice.correct !== ((options[i]?.[1] ?? options[i]?.[2]) === expected))) {
             fail('the supplied answer key');
           }
