@@ -9,6 +9,7 @@ import type { QuizDocument } from '../quiz/types';
 export function quizDocumentFromModelText(
   raw: string,
   fallbackTitle: string,
+  preserveSource = false,
 ): QuizDocument {
   const markdown = extractQuizMarkdown(raw);
   const parsed = parseQuizMarkdown(markdown);
@@ -25,7 +26,7 @@ export function quizDocumentFromModelText(
     );
   }
 
-  return applyQuizGuardrails(parsed, parsed.title);
+  return preserveSource ? parsed : applyQuizGuardrails(parsed, parsed.title);
 }
 
 export function extractQuizMarkdown(raw: string): string {

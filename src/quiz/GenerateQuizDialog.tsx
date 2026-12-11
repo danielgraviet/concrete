@@ -148,7 +148,7 @@ export function GenerateQuizDialog({
     !analysisPending &&
     !rangesSettling &&
     selected.length > 0 &&
-    totalQuestions > 0 &&
+    (sourceIntent === 'recreate' || totalQuestions > 0) &&
     !rangeInvalid;
 
   useEffect(() => {
@@ -401,7 +401,7 @@ export function GenerateQuizDialog({
                 Questions
               </Text>
               <Text size="1" color="gray">
-                {totalQuestions} total
+                {sourceIntent === 'recreate' ? 'All source questions' : `${totalQuestions} total`}
               </Text>
             </Flex>
             <Flex gap="3" wrap="wrap">
@@ -422,7 +422,7 @@ export function GenerateQuizDialog({
                     min={0}
                     max={50}
                     value={String(counts[key])}
-                    disabled={busy || analyzing || analysisPending || rangesSettling}
+                    disabled={busy || analyzing || analysisPending || rangesSettling || sourceIntent === 'recreate'}
                     onChange={(e) => setCount(key, Number(e.target.value))}
                   />
                 </label>
@@ -430,7 +430,7 @@ export function GenerateQuizDialog({
             </Flex>
             <SegmentedControl.Root
               value={difficulty}
-              disabled={busy || analyzing}
+              disabled={busy || analyzing || sourceIntent === 'recreate'}
               onValueChange={(value) => setDifficulty(value as QuizDifficulty)}
             >
               <SegmentedControl.Item value="easy">Easy</SegmentedControl.Item>

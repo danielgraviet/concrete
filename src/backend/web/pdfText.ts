@@ -1,3 +1,5 @@
+import { renderPdfTextItems } from '../../../electron/pdfTextItems.mjs';
+
 /**
  * Browser counterpart of `electron/pdfText.cjs`: raw text per page from PDF
  * bytes, via pdfjs-dist (loaded lazily, same worker setup as `PdfView`).
@@ -22,11 +24,7 @@ export async function extractPdfPagesInBrowser(
     const pages: string[] = [];
     for (let i = 1; i <= pageCount; i += 1) {
       const content = await (await pdf.getPage(i)).getTextContent();
-      pages.push(
-        content.items
-          .map((item) => ('str' in item ? item.str + (item.hasEOL ? '\n' : '') : ''))
-          .join(''),
-      );
+      pages.push(renderPdfTextItems(content.items));
     }
     return { pages, totalPages: pdf.numPages };
   } finally {

@@ -9,6 +9,7 @@ function yamlScalar(value: string): string {
 
 function serializeFrontmatter(doc: QuizDocument): string {
   const lines = ['---', 'type: quiz'];
+  if (doc.preserveOrder) lines.push('preserveOrder: true');
   if (doc.source) lines.push(`source: ${yamlScalar(doc.source)}`);
   // Single-line quoted string so the simple YAML parser round-trips.
   const rubric = doc.rubric.trim().replace(/\s*\n\s*/g, ' ');

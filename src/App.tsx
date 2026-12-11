@@ -118,6 +118,7 @@ import { QuizHistoryStore } from './quiz';
 import { DailyActivityStore } from './quiz/dailyActivity';
 import { buildPdfContext, cleanPdfPages, parsePageRange } from './quiz/pdfContext';
 import { importQuizSource, loadQuizSourceContext, type ImportedSource } from './quiz/quizSources';
+import { verifyRecreatedQuiz } from './quiz/recreateQuiz';
 import { quizSaveFolder } from './quiz/newQuiz';
 import { useProgressSync } from './quiz/useProgressSync';
 import { createVaultSourceStore, maxStoredSourceBytes } from './quiz/vaultSourceStore';
@@ -1322,8 +1323,11 @@ export default function App({ accountSlot, onShare }: { accountSlot?: ReactNode;
     if (!isPdfFileName(path)) return truncateNoteContext(await loadNoteBody(path), budget);
     if (!root) throw new Error('Open a vault folder to make quizzes from PDFs.');
     const { pages, totalPages } = await VaultService.extractPdfText(root, path);
-    const wanted = parsePageRange(pageRange, totalPages).filter((n) => n <= pages.length);
-    return buildPdfContext(cleanPdfPages(pages), wanted, budget);
+    const selectedPages = parsePageRange(pageRange, totalPages);
+    if (budget === Infinity && selectedPages.some((n) => n > pages.length)) {
+      throw new Error(`Only the first ${pages.length} PDF pages can be extracted. Select a page range within those pages to recreate the quiz.`);
+    }
+    return buildPdfContext(cleanPdfPages(pages), selectedPages.filter((n) => n <= pages.length), budget);
   };
 
   const analyzeQuizSources = async (sourcePaths: string[], pageRanges: Record<string, string>): Promise<AutoQuizAnalysis> => {
@@ -1415,6 +1419,7 @@ export default function App({ accountSlot, onShare }: { accountSlot?: ReactNode;
     const jobId = ++quizJobRef.current;
     setQuizJob({ status: 'running', title: titled });
 
+    const recreate = result.sourceIntent === 'recreate';
     const quizSettings = result.settings;
     const types = [
       ...(quizSettings.mcqCount > 0 ? (['mcq'] as const) : []),
@@ -1426,13 +1431,15 @@ export default function App({ accountSlot, onShare }: { accountSlot?: ReactNode;
     try {
       // Split the budget per source so a long first source can't crowd out the
       // rest; reserve room for each "### File:" header and separator.
-      const perSource = Math.floor(QUIZ_CONTEXT_CHARS / sourcePaths.length) - 200;
+      const perSource = recreate ? Infinity : Math.floor(QUIZ_CONTEXT_CHARS / sourcePaths.length) - 200;
       const chunks: string[] = [];
+      const sourceBodies: string[] = [];
       for (const path of sourcePaths) {
         const body = await loadSourceText(path, result.pageRanges[path] ?? '', perSource);
+        sourceBodies.push(body);
         chunks.push(`### File: ${path}\n\n${body.trim()}`);
       }
-      const noteContext = [result.sourceQuizContext, chunks.join('\n\n-----\n\n')]
+      const noteContext = [recreate ? undefined : result.sourceQuizContext, chunks.join('\n\n-----\n\n')]
         .filter(Boolean)
         .join('\n\n-----\n\n');
 
@@ -1440,7 +1447,7 @@ export default function App({ accountSlot, onShare }: { accountSlot?: ReactNode;
       // Ask for one spare when a runner is available so the requested count holds.
       const sandboxProviderId = settingsStore.get().sandboxProviderId;
       const sandboxReady =
-        quizSettings.codeCount > 0 && (await getSandboxStatus(sandboxProviderId)).available;
+        !recreate && quizSettings.codeCount > 0 && (await getSandboxStatus(sandboxProviderId)).available;
       const openAnswerRubric = buildOpenAnswerRubric(
         quizSettings.gradingStyle,
         quizSettings.customRubric,
@@ -1448,30 +1455,36 @@ export default function App({ accountSlot, onShare }: { accountSlot?: ReactNode;
 
       const generated = await aiClient.generateQuiz({
         topic: titled.replace(/^Quiz\s+/, ''),
-        noteContext: truncateNoteContext(noteContext, QUIZ_CONTEXT_CHARS),
+        noteContext: recreate ? noteContext : truncateNoteContext(noteContext, QUIZ_CONTEXT_CHARS),
         source: primary,
         sources: sourcePaths,
-        types,
-        mcqCount: quizSettings.mcqCount,
-        clozeCount: quizSettings.clozeCount,
-        openCount: quizSettings.openCount,
-        codeCount: quizSettings.codeCount + (sandboxReady ? 1 : 0),
-        difficulty: quizSettings.difficulty,
+        ...(recreate ? {} : {
+          types,
+          mcqCount: quizSettings.mcqCount,
+          clozeCount: quizSettings.clozeCount,
+          openCount: quizSettings.openCount,
+          codeCount: quizSettings.codeCount + (sandboxReady ? 1 : 0),
+          difficulty: quizSettings.difficulty,
+        }),
         customRubric: openAnswerRubric,
         autoComposition: true,
         sourceIntent: result.sourceIntent,
       });
-      const verification = await verifyCodeQuestions(generated, sandboxProviderId);
+      const verification = recreate
+        ? { doc: verifyRecreatedQuiz(generated, sourceBodies), unverified: 0 }
+        : await verifyCodeQuestions(generated, sandboxProviderId);
       const doc = verification.doc;
-      // Models sometimes satisfy the requested composition twice. Enforce the
-      // user's counts before saving so the quiz cannot silently grow.
-      const limits = { mcq: quizSettings.mcqCount, cloze: quizSettings.clozeCount, open: quizSettings.openCount, code: quizSettings.codeCount };
-      const used = { mcq: 0, cloze: 0, open: 0, code: 0 };
-      doc.questions = doc.questions.filter((question) => {
-        if (used[question.type] >= limits[question.type]) return false;
-        used[question.type] += 1;
-        return true;
-      });
+      if (!recreate) {
+        // Models sometimes satisfy the requested composition twice. Enforce the
+        // user's counts before saving so the quiz cannot silently grow.
+        const limits = { mcq: quizSettings.mcqCount, cloze: quizSettings.clozeCount, open: quizSettings.openCount, code: quizSettings.codeCount };
+        const used = { mcq: 0, cloze: 0, open: 0, code: 0 };
+        doc.questions = doc.questions.filter((question) => {
+          if (used[question.type] >= limits[question.type]) return false;
+          used[question.type] += 1;
+          return true;
+        });
+      }
       doc.source = primary;
       doc.rubric = openAnswerRubric;
 
@@ -1515,9 +1528,9 @@ export default function App({ accountSlot, onShare }: { accountSlot?: ReactNode;
       setNewQuizPaths((current) => (current.includes(createdPath) ? current : [...current, createdPath]));
       setQuizSourceScan((n) => n + 1);
       if (quizJobRef.current === jobId) {
-        const keptCode = used.code;
+        const keptCode = doc.questions.filter((question) => question.type === 'code').length;
         const note =
-          quizSettings.codeCount > 0 && keptCode < quizSettings.codeCount
+          !recreate && quizSettings.codeCount > 0 && keptCode < quizSettings.codeCount
             ? `${keptCode} of ${quizSettings.codeCount} code questions passed verification.`
             : verification.unverified > 0
               ? 'Code answers are unverified — start Docker to check them.'
