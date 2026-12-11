@@ -234,28 +234,41 @@
 }
 .srs-note-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 
-/* Create cards half-panel */
-.srs-create-panel {
-  display: flex;
-  flex-direction: column;
-  min-height: 0;
-  height: 100%;
+/* Flashcard composer in the center workspace */
+.editor > .flashcard-editor-wrap {
+  padding: clamp(24px, 5vw, 56px) clamp(16px, 5vw, 48px) 48px;
 }
+.srs-create-panel {
+  width: 100%;
+  max-width: 680px;
+  margin: 0 auto;
+}
+.srs-create-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 24px;
+}
+.srs-create-header h1:focus { outline: none; }
 .srs-create-body {
   display: flex;
   flex-direction: column;
-  gap: 12px;
-  padding: 0 12px 16px;
-  overflow: auto;
-  min-height: 0;
-  flex: 1;
+  gap: 16px;
 }
-.srs-create-sub { display: block; margin-top: -4px; }
+.srs-create-settings {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 12px 20px;
+}
+.srs-create-settings > * { min-width: 0; }
+.srs-create-destination { flex: 1 1 180px; }
 .srs-create-form {
   display: flex;
   flex-direction: column;
-  gap: 10px;
-  padding: 12px;
+  gap: 16px;
+  padding: clamp(12px, 3vw, 20px);
   border: 1px solid var(--mv-border);
   border-radius: 8px;
   background: color-mix(in srgb, var(--mv-surface, #222) 80%, transparent);
@@ -268,8 +281,7 @@
 .srs-create-caption {
   font-size: 11px;
   color: var(--mv-muted);
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
+  font-weight: 500;
 }
 .srs-create-label textarea,
 .srs-create-label input {

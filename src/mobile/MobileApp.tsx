@@ -9,7 +9,7 @@
  * keep the desktop `App`.
  *
  * v1 scope: streaks, light notes, flashcard review, taking quizzes.
- * Desktop-only for now: quiz generation, study chat, PDFs/slide decks,
+ * Desktop-only for now: quiz generation, flashcard creation, PDFs/slide decks,
  * Obsidian/Notion import, the product tour.
  */
 import {

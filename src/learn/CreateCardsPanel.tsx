@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Button, IconButton, SegmentedControl, Select, Text, TextArea, TextField } from '@radix-ui/themes';
+import { Button, Heading, IconButton, SegmentedControl, Select, Text, TextArea, TextField } from '@radix-ui/themes';
 import { CheckIcon, CopyIcon, Cross1Icon, LightningBoltIcon, PlusIcon, TrashIcon } from '@radix-ui/react-icons';
 import type { AiClient } from '../ai/AiClient';
 import { noteTitle } from '../vault/fileTree';
@@ -43,10 +43,10 @@ function wait(ms: number) {
   return new Promise((resolve) => window.setTimeout(resolve, ms));
 }
 
-/** Half-panel composer: create cards manually or import Q:/A: pairs from a web chat. */
+/** Create individual flashcards or import a batch into a folder. */
 export function CreateCardsPanel({ client, path, content, folders = [], selectedFolder = '', onAdd, onAddMany, onClose }: Props) {
   const [mode, setMode] = useState<Mode>('basic');
-  const [folder, setFolder] = useState(selectedFolder);
+  const [folder, setFolder] = useState(() => folders.includes(selectedFolder) ? selectedFolder : '');
   const [front, setFront] = useState('');
   const [back, setBack] = useState('');
   const [cloze, setCloze] = useState('');
@@ -60,8 +60,10 @@ export function CreateCardsPanel({ client, path, content, folders = [], selected
   const [aiError, setAiError] = useState('');
   const [statusOk, setStatusOk] = useState('');
   const statusTimer = useRef<number | null>(null);
+  const headingRef = useRef<HTMLHeadingElement>(null);
 
   useEffect(() => {
+    headingRef.current?.focus();
     return () => {
       if (statusTimer.current !== null) window.clearTimeout(statusTimer.current);
     };
@@ -266,33 +268,43 @@ export function CreateCardsPanel({ client, path, content, folders = [], selected
         : Boolean(mcqPrompt.trim());
 
   return (
-    <div className="srs-create-panel">
-      <div className="sidebar-heading">
-        <Text size="1" color="gray" weight="bold">
-          CREATE CARDS
-        </Text>
-        <IconButton type="button" size="1" variant="ghost" color="gray" aria-label="Close create cards" onClick={onClose}>
+    <section className="srs-create-panel" aria-labelledby="srs-create-title">
+      <header className="srs-create-header">
+        <Heading as="h1" size="6" id="srs-create-title" ref={headingRef} tabIndex={-1}>
+          Create flashcard
+        </Heading>
+        <IconButton type="button" size="2" variant="ghost" color="gray" aria-label="Close flashcard creator" onClick={onClose}>
           <Cross1Icon />
         </IconButton>
-      </div>
+      </header>
 
       <div className="srs-create-body">
-        {folders.length ? <label className="srs-create-label"><span className="srs-create-caption">Destination folder</span><Select.Root value={folder} onValueChange={setFolder}>
-          <Select.Trigger aria-label="Card destination folder" placeholder="Choose a folder" />
-          <Select.Content>{folders.map((item) => <Select.Item key={item} value={item}>{item}</Select.Item>)}</Select.Content>
-        </Select.Root></label> : null}
-        <Text size="1" color="gray" className="srs-create-sub">
-          {mode === 'paste'
-            ? folder ? `Imported cards will be saved to ${folder}` : 'Choose a destination folder for imported cards'
-            : path ? `Use “${noteTitle(path)}” as context · saved to the selected folder` : 'Saved to the selected folder · no note required'}
-        </Text>
-
-        <SegmentedControl.Root value={mode} onValueChange={(value) => resetManual(value as Mode)} size="1">
-          <SegmentedControl.Item value="basic">Front / Back</SegmentedControl.Item>
-          <SegmentedControl.Item value="cloze">Cloze</SegmentedControl.Item>
-          <SegmentedControl.Item value="mcq">MCQ</SegmentedControl.Item>
-          <SegmentedControl.Item value="paste">Paste</SegmentedControl.Item>
-        </SegmentedControl.Root>
+        <div className="srs-create-settings">
+          <div className="srs-create-label">
+            <span className="srs-create-caption">Card type</span>
+            <SegmentedControl.Root aria-label="Card type" value={mode} onValueChange={(value) => resetManual(value as Mode)} size="2">
+              <SegmentedControl.Item value="basic">Front / Back</SegmentedControl.Item>
+              <SegmentedControl.Item value="cloze">Cloze</SegmentedControl.Item>
+              <SegmentedControl.Item value="mcq">Multiple choice</SegmentedControl.Item>
+              <SegmentedControl.Item value="paste">Paste</SegmentedControl.Item>
+            </SegmentedControl.Root>
+          </div>
+          {folders.length ? (
+            <label className="srs-create-label srs-create-destination">
+              <span className="srs-create-caption">Destination folder</span>
+              <Select.Root value={folder} onValueChange={setFolder}>
+                <Select.Trigger aria-label="Card destination folder" placeholder="Choose a folder" />
+                <Select.Content>{folders.map((item) => <Select.Item key={item} value={item}>{item}</Select.Item>)}</Select.Content>
+              </Select.Root>
+            </label>
+          ) : null}
+        </div>
+        {path && mode !== 'paste' ? (
+          <Text size="2" color="gray">AI can use “{noteTitle(path)}” as context.</Text>
+        ) : null}
+        {!folders.length ? (
+          <Text size="2" color="gray" role="status">Create a folder in Files to save flashcards.</Text>
+        ) : null}
 
         <div className="srs-create-form">
           {mode === 'basic' ? (
@@ -407,13 +419,6 @@ export function CreateCardsPanel({ client, path, content, folders = [], selected
               <Text size="1" color="gray" className="srs-paste-help">
                 Use Q:/A: for basic cards, CLOZE: with {'{{answer}}'} for cloze cards, or MCQ: with OPTION:/CORRECT: choices. All cards go to the selected folder.
               </Text>
-              {!folder ? (
-                <Text size="1" color="amber" className="srs-paste-folder-warning" role="status">
-                  {folders.length
-                    ? 'Select a destination folder above to enable Parse & add cards.'
-                    : 'No folders are available. Create a folder in Files before importing cards.'}
-                </Text>
-              ) : null}
             </>
           ) : null}
 
@@ -455,6 +460,6 @@ export function CreateCardsPanel({ client, path, content, folders = [], selected
           </div>
         </div>
       </div>
-    </div>
+    </section>
   );
 }

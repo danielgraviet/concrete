@@ -37,14 +37,6 @@ export const PRODUCT_TOUR_STEPS: ProductTourStep[] = [
     target: '.editor-wrap',
   },
   {
-    title: 'Study with your notes',
-    body: [
-      'Open Study Chat to ask questions about the note you just wrote.',
-      'The chat can use your open note as context while you work.',
-    ],
-    target: '.study-chat-launcher',
-  },
-  {
     title: 'Create a quiz from your notes',
     body: [
       'Choose the quiz icon on the left, next to Review, to start a quiz from your writing.',
@@ -57,7 +49,7 @@ export const PRODUCT_TOUR_STEPS: ProductTourStep[] = [
     title: 'Build a review habit',
     body: [
       'Review opens your flashcard queue.',
-      'Create cards from a note to practice what you have learned.',
+      'Choose Create flashcard to add cards from the center workspace.',
     ],
     target: '.rail button[aria-label^="Review"]',
   },
@@ -95,7 +87,7 @@ export function ProductTour({
 }: Props) {
   const clamped = Math.max(0, Math.min(stepIndex, PRODUCT_TOUR_STEPS.length - 1));
   const step = PRODUCT_TOUR_STEPS[clamped];
-  const body = clamped === 5 && seededReviewCards
+  const body = clamped === 4 && seededReviewCards
     ? [
         'Review opens your flashcard queue.',
         'We added three sample cards so the queue is ready to try. Edit or delete them in Concrete Basics.',
