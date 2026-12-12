@@ -148,4 +148,42 @@ Answer key
     expect(preparePdfRecreation(enriched).omitted).toBe(1);
     expect(preparePdfRecreation(enriched).text).not.toContain('Which normal Q-Q plot');
   });
+
+  it('keeps the printed stem when PDF extraction splices plot ticks into its first line', async () => {
+    const extracted = `[p. 5]
+15. Each panel below is a normal Q-Q plot of 200 observations.2 1 0 1 2
+normal quantiles
+15
+20
+data
+Panel 1
+2 1 0 1 2
+normal quantiles
+20
+25
+data
+Panel 2
+Which panel shows right-skewed data?
+(A) Panel 1.
+(B) Panel 2.
+Answer key
+15. B`;
+    const describe = async () => ({ A: 'Points follow a line.', B: 'Points bend upward.' });
+    const enriched = await describePdfChoices(extracted, describe);
+    const prepared = preparePdfRecreation(enriched);
+    const reply = `## Q1 · mcq
+
+Each panel below is a normal Q-Q plot of 200 observations.
+Which panel shows right-skewed data?
+
+- [ ] Panel 1. Points follow a line.
+- [x] Panel 2. Points bend upward.`;
+    expect(prepared.omitted).toBe(0);
+    expect(verifyRecreatedQuiz(parseQuizMarkdown(reply), [prepared.text]).questions[0].prompt)
+      .toBe('Each panel below is a normal Q-Q plot of 200 observations.\nWhich panel shows right-skewed data?');
+    expect(() => verifyRecreatedQuiz(parseQuizMarkdown(reply.replace('200', '100')), [prepared.text]))
+      .toThrow(/wording/);
+    expect(await describePdfChoices(extracted.replace('data\nPanel 2', 'data\nPanel 3'), describe))
+      .toContain('normal quantiles');
+  });
 });

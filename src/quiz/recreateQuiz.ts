@@ -6,6 +6,12 @@ const ANSWER_KEY_HEADING = /^[ \t]*(?:#{1,6}[ \t]+)?(?:answer key|answers|soluti
 const PAGE_MARKER = /^\[(?:p\. |slide )\d+\][ \t]*$/gim;
 const PDF_PAGE_MARKER = /^\[p\. (\d+)\][ \t]*$/gm;
 const VISUAL_CHOICE = /^(?:panel|figure|graph|plot|diagram|image|picture|chart)\s+[A-Z0-9]+\.?$/i;
+const PLOT_TICK = '[+−-]?\\d+(?:\\.\\d+)?';
+const QQ_PANEL_TEXT = new RegExp(
+  `[ \\t]*(?:\\r?\\n[ \\t]*)?${PLOT_TICK}(?:[ \\t]+${PLOT_TICK})+\\r?\\n` +
+  `normal quantiles\\r?\\n(?:${PLOT_TICK}\\r?\\n)+data\\r?\\n(Panel [A-Z0-9]+)(?=\\r?\\n|$)`,
+  'gi',
+);
 
 function normalize(text: string): string {
   return text.replace(/\s+/g, ' ').trim();
@@ -43,6 +49,15 @@ function answerKeyChoice(key: string, questionNumber: string): string | undefine
     .exec(key)?.[1].toUpperCase();
 }
 
+function removeQqPanelText(stem: string, choices: Iterable<string>): string {
+  const labels = [...choices].map((text) => text.replace(/\.$/, '').toLowerCase());
+  const panels = [...stem.matchAll(QQ_PANEL_TEXT)];
+  // Require one complete axis/tick block per choice before stripping plot text.
+  if (panels.length < 2 || panels.length !== labels.length ||
+    panels.some((panel, i) => panel[1].toLowerCase() !== labels[i])) return stem;
+  return stem.replace(QQ_PANEL_TEXT, '');
+}
+
 /** Add literal descriptions of visual choices before the text-only recreation pass. */
 export async function describePdfChoices(
   source: string,
@@ -76,6 +91,7 @@ export async function describePdfChoices(
       chunks.push(block);
       continue;
     }
+    const describedStem = removeQqPanelText(stem, choiceText.values());
     for (const label of missing) {
       const existing = choiceText.get(label);
       choiceText.set(label, existing ? `${existing} ${descriptions[label]}` : descriptions[label]);
@@ -83,7 +99,7 @@ export async function describePdfChoices(
     const describedChoices = [...choiceText];
     if (missingKeyedChoice) describedChoices.sort(([a], [b]) => a.localeCompare(b));
     chunks.push([
-      stem.trimEnd(),
+      describedStem.trimEnd(),
       ...describedChoices.map(([label, text]) => `(${label}) ${text}`),
       ...[...block.matchAll(PDF_PAGE_MARKER)].map((marker) => marker[0]),
       '',
