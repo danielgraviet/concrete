@@ -1,8 +1,8 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { quizDocumentToMarkdown } from './guardrails';
 import { parseQuizMarkdown } from './parseQuizMarkdown';
 import { presentQuiz } from './present';
-import { preparePdfRecreation, verifyRecreatedQuiz } from './recreateQuiz';
+import { describePdfChoices, preparePdfRecreation, verifyRecreatedQuiz } from './recreateQuiz';
 
 const source = `[p. 1]
 1. A survey of 150 people gave these results:
@@ -48,6 +48,33 @@ describe('verifyRecreatedQuiz', () => {
     });
   });
 
+  it('accepts table formatting while preserving the PDF text and checking every cell', () => {
+    const pdf = `32. A clinic records the following counts:
+Migraine Tension Cluster
+Nausea 21 5 4
+No nausea 9 45 16
+What is the probability of a migraine?
+(A) About 0.13.
+(B) About 0.71.`;
+    const reply = `## Q1 · mcq
+
+A clinic records the following counts:
+
+| Migraine | Tension | Cluster |
+| --- | --- | --- |
+| Nausea | 21 | 5 | 4 |
+| No nausea | 9 | 45 | 16 |
+
+What is the probability of a migraine?
+
+- [ ] About 0.13.
+- [x] About 0.71.`;
+    const verify = (text: string) => verifyRecreatedQuiz(parseQuizMarkdown(text), [pdf]);
+    expect(verify(reply).questions[0].prompt).toContain('Nausea 21 5 4\nNo nausea 9 45 16');
+    expect(() => verify(reply.replace('| 21 |', '| 12 |'))).toThrow(/wording/);
+    expect(() => verify(reply.replace('| Nausea | 21 | 5 | 4 |\n', ''))).toThrow(/wording/);
+  });
+
   it.each([
     [markdown.replace('150 people', '160 people'), /wording/],
     [markdown.replace('- [ ] 100', '- [ ] 10'), /answer choice 2/],
@@ -87,5 +114,38 @@ describe('verifyRecreatedQuiz', () => {
     const pdf = source.replace('(A) 60', '(A)\n60');
     expect(preparePdfRecreation(pdf)).toEqual({ text: pdf, omitted: 0 });
     expect(verifyRecreatedQuiz(parseQuizMarkdown(markdown), [pdf]).questions).toHaveLength(2);
+  });
+});
+
+describe('describePdfChoices', () => {
+  const pdf = `[p. 5]
+15. Which normal Q-Q plot shows right skew?
+(A) Panel 1.
+(B) Panel 2.
+[p. 6]
+16. What does the vertical axis measure?
+(A) Observed values
+(B) Sample size
+Answer key
+15. B
+16. A`;
+
+  it('describes only the visual question and preserves the text choices and answer key', async () => {
+    const describe = vi.fn(async () => ({
+      A: 'The points follow a straight diagonal.',
+      B: 'The points curve upward, with the upper tail above the reference line.',
+    }));
+    const enriched = await describePdfChoices(pdf, describe);
+    expect(describe).toHaveBeenCalledExactlyOnceWith(5, '15', expect.stringContaining('Panel 2.'));
+    expect(enriched).toContain('(A) Panel 1. The points follow a straight diagonal.');
+    expect(enriched).toContain('(B) Panel 2. The points curve upward');
+    expect(enriched).toContain(pdf.slice(pdf.indexOf('16. What')));
+    expect(preparePdfRecreation(enriched)).toEqual({ text: enriched, omitted: 0 });
+  });
+
+  it('omits the question when the image descriptions are incomplete', async () => {
+    const enriched = await describePdfChoices(pdf, async () => ({ A: 'The points follow a straight diagonal.' }));
+    expect(preparePdfRecreation(enriched).omitted).toBe(1);
+    expect(preparePdfRecreation(enriched).text).not.toContain('Which normal Q-Q plot');
   });
 });

@@ -7,7 +7,13 @@ export const DEFAULT_IDLE_TIMEOUT_MS = 90_000;
 
 export interface OpenRouterBody {
   model: string;
-  messages: ChatMessage[];
+  messages: Array<{
+    role: ChatMessage["role"];
+    content: string | [
+      { type: "text"; text: string },
+      { type: "image_url"; image_url: { url: string } },
+    ];
+  }>;
   max_tokens: number;
   temperature: number;
   provider?: ProviderPrefs;

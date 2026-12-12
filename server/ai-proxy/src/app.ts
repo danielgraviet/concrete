@@ -116,7 +116,13 @@ export function buildUpstreamBody(parsed: ChatRequest, messages: ChatMessage[], 
   const reasoning = sanitizeReasoning(parsed.reasoning);
   return {
     model,
-    messages,
+    messages: messages.map(({ role, content, imageDataUrl }) => ({
+      role,
+      content: imageDataUrl ? [
+        { type: "text", text: content },
+        { type: "image_url", image_url: { url: imageDataUrl } },
+      ] : content,
+    })),
     max_tokens: clampMaxTokens(parsed.max_tokens, config.maxTokensCap),
     temperature: clampTemperature(parsed.temperature),
     ...(provider ? { provider } : {}),

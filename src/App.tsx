@@ -114,7 +114,8 @@ import { QuizHistoryStore } from './quiz';
 import { DailyActivityStore } from './quiz/dailyActivity';
 import { buildPdfContext, cleanPdfPages, parsePageRange } from './quiz/pdfContext';
 import { importQuizSource, loadQuizSourceContext, type ImportedSource } from './quiz/quizSources';
-import { preparePdfRecreation, verifyRecreatedQuiz } from './quiz/recreateQuiz';
+import { describePdfChoices, preparePdfRecreation, verifyRecreatedQuiz } from './quiz/recreateQuiz';
+import { describePdfQuestionChoices } from './quiz/pdfChoiceDescriptions';
 import { quizSaveFolder } from './quiz/newQuiz';
 import { useProgressSync } from './quiz/useProgressSync';
 import { createVaultSourceStore, maxStoredSourceBytes } from './quiz/vaultSourceStore';
@@ -1336,6 +1337,18 @@ export default function App({ accountSlot, onShare }: { accountSlot?: ReactNode;
       for (const path of sourcePaths) {
         let body = await loadSourceText(path, result.pageRanges[path] ?? '', perSource);
         if (recreate && isPdfFileName(path)) {
+          if (root && activity?.chatCompletions) {
+            let bytes: Promise<Uint8Array> | undefined;
+            const chat = activity.chatCompletions.bind(activity);
+            body = await describePdfChoices(body, async (page, number, question) => {
+              try {
+                bytes ??= VaultService.readPdf(root, path);
+                return await describePdfQuestionChoices(await bytes, page, number, question, chat, traceId);
+              } catch {
+                return {};
+              }
+            });
+          }
           const prepared = preparePdfRecreation(body);
           omittedPdfQuestions += prepared.omitted;
           body = prepared.text;

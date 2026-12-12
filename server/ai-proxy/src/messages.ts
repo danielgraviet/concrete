@@ -16,6 +16,7 @@ export interface ChatRequest {
 export interface ChatMessage {
   role: "system" | "user" | "assistant";
   content: string;
+  imageDataUrl?: string;
 }
 
 export class BadRequest extends Error {}
@@ -36,12 +37,18 @@ export function parseChatRequest(body: unknown): ChatRequest {
   }
   b.messages.forEach((m, i) => {
     if (!m || typeof m !== "object") throw new BadRequest(`messages[${i}] must be an object`);
-    const { role, content } = m as Record<string, unknown>;
+    const { role, content, imageDataUrl } = m as Record<string, unknown>;
     if (role !== "system" && role !== "user" && role !== "assistant") {
       throw new BadRequest(`messages[${i}].role must be system, user, or assistant`);
     }
     if (typeof content !== "string") {
       throw new BadRequest(`messages[${i}].content must be a string`);
+    }
+    if (imageDataUrl !== undefined && (
+      b.operation !== "quiz_describe_pdf" || role !== "user" ||
+      typeof imageDataUrl !== "string" || !/^data:image\/jpeg;base64,[A-Za-z0-9+/]+={0,2}$/.test(imageDataUrl)
+    )) {
+      throw new BadRequest(`messages[${i}].imageDataUrl must be an inline JPEG for a quiz description request`);
     }
   });
   if (b.max_tokens !== undefined && (typeof b.max_tokens !== "number" || !Number.isFinite(b.max_tokens))) {
@@ -70,7 +77,7 @@ export function parseChatRequest(body: unknown): ChatRequest {
 export function normalizeMessages(input: ChatMessage[]): ChatMessage[] {
   const out = input
     .filter((m) => m.content.trim().length > 0)
-    .map(({ role, content }) => ({ role, content }));
+    .map(({ role, content, imageDataUrl }) => ({ role, content, ...(imageDataUrl ? { imageDataUrl } : {}) }));
   if (!out.some((m) => m.role !== "system")) {
     throw new BadRequest("at least one non-empty user or assistant message is required");
   }

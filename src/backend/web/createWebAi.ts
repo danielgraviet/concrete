@@ -22,7 +22,9 @@ const DESKTOP_ONLY = 'Not available on web';
  */
 export function toProxyRequest(request: AiChatCompletionsRequest): AiProxyChatRequest {
   return {
-    messages: request.messages.map(({ role, content }) => ({ role, content })),
+    messages: request.messages.map(({ role, content, imageDataUrl }) => ({
+      role, content, ...(imageDataUrl ? { imageDataUrl } : {}),
+    })),
     ...(typeof request.model === 'string' && request.model ? { model: request.model } : {}),
     ...(typeof request.max_tokens === 'number' ? { max_tokens: request.max_tokens } : {}),
     ...(typeof request.temperature === 'number' ? { temperature: request.temperature } : {}),
@@ -85,7 +87,7 @@ async function recordCall(
     const limit = request.capture === 'full' ? Math.min(5000, remaining) : Math.min(500, remaining);
     const content = String(message.content).slice(0, limit);
     capturedChars += content.length;
-    return { ...message, content };
+    return { role: message.role, content };
   });
   await appendWebAiActivity(vault, {
     requestId,

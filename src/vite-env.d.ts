@@ -66,6 +66,7 @@ interface VaultListResult {
 interface AiChatMessage {
   role: 'system' | 'user' | 'assistant';
   content: string;
+  imageDataUrl?: string;
 }
 
 /** Where a chat completion runs. Claude and Codex use the CLI login or an API key. */
