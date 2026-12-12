@@ -1552,7 +1552,13 @@ async function completeChat(backend, { model, messages, temperature, max_tokens,
   if (id === 'openrouter') {
     const body = {
       model: typeof model === 'string' && model ? model : DEFAULT_OPENROUTER_MODEL,
-      messages,
+      messages: messages.map(({ role, content, imageDataUrl }) => ({
+        role,
+        content: imageDataUrl ? [
+          { type: 'text', text: content },
+          { type: 'image_url', image_url: { url: imageDataUrl } },
+        ] : content,
+      })),
       temperature: typeof temperature === 'number' ? temperature : 0.5,
       max_tokens: typeof max_tokens === 'number' ? max_tokens : 4096,
       ...(provider && typeof provider === 'object' ? { provider } : {}),
@@ -1642,7 +1648,9 @@ async function runChatCompletion(payload = {}, { onDelta, signal } = {}) {
     promptChars: messages.reduce((sum, message) => sum + String(message.content).length, 0),
     responseChars: content.length, usage: result.usage ?? null,
     metadata: payload.metadata ?? null,
-    messages: payload.capture === 'full' ? messages : messages.map((message) => ({ ...message, content: String(message.content).slice(0, 500) })),
+    messages: messages.map(({ role, content }) => ({
+      role, content: payload.capture === 'full' ? content : String(content).slice(0, 500),
+    })),
     responsePreview: content.slice(0, 1000),
     // Full reply for captured calls, so parse failures downstream can be diagnosed.
     ...(payload.capture === 'full' ? { responseText: content.slice(0, 50000) } : {}),

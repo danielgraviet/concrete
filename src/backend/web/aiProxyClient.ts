@@ -7,6 +7,7 @@
 export interface AiProxyMessage {
   role: 'system' | 'user' | 'assistant';
   content: string;
+  imageDataUrl?: string;
 }
 
 export interface AiProxyChatRequest {

@@ -82,6 +82,38 @@ describe("routing, auth, CORS", () => {
 });
 
 describe("POST /v1/chat → OpenRouter request", () => {
+  it("forwards an inline JPEG with a quiz description prompt", async () => {
+    const { deps, model } = makeDeps();
+    const imageDataUrl = "data:image/jpeg;base64,/9j/";
+    const response = await handleRequest(chatRequest({
+      operation: "quiz_describe_pdf",
+      model: "openai/gpt-5.6-luna",
+      messages: [{ role: "user", content: "Describe the plots.", imageDataUrl }],
+    }), deps);
+    expect(response.status).toBe(200);
+    expect(model.calls[0].body).toMatchObject({
+      model: "openai/gpt-5.6-luna",
+      messages: [{
+        role: "user",
+        content: [
+          { type: "text", text: "Describe the plots." },
+          { type: "image_url", image_url: { url: imageDataUrl } },
+        ],
+      }],
+    });
+    await response.text();
+  });
+
+  it("rejects external image URLs before contacting the provider", async () => {
+    const { deps, model } = makeDeps();
+    const response = await handleRequest(chatRequest({
+      operation: "quiz_describe_pdf",
+      messages: [{ role: "user", content: "Describe the plots.", imageDataUrl: "https://example.com/plot.jpg" }],
+    }), deps);
+    expect(response.status).toBe(400);
+    expect(model.calls).toHaveLength(0);
+  });
+
   it("calls OpenRouter with auth, attribution headers, streaming and usage accounting", async () => {
     const { deps, model } = makeDeps({ now: NOW });
     const res = await handleRequest(
