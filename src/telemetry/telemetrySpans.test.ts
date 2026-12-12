@@ -81,6 +81,21 @@ describe('createSpanCollector', () => {
 });
 
 describe('spansFromLegacyActivity', () => {
+  it('restores quiz workflow and parse spans without duplicating model usage', () => {
+    const traceId = 'quiz-run';
+    const result = spans.spansFromLegacyActivity([
+      { traceId, requestId: 'request', operation: 'quiz_generation', status: 'success', startedAt: 2, durationMs: 10, usage: { prompt_tokens: 12 } },
+      { traceId, requestId: 'request', kind: 'step', operation: 'quiz_parse_failure', status: 'error', startedAt: 12, durationMs: 0, errorCode: 'QUIZ_PARSE_FAILED' },
+      { traceId, kind: 'workflow', operation: 'quiz_creation', status: 'error', startedAt: 1, durationMs: 12, errorCode: 'QUIZ_PARSE_FAILED' },
+    ]);
+    expect(result).toMatchObject([
+      { traceId, spanId: 'request', parentId: traceId, kind: 'llm', status: 'ok', tokens: { prompt: 12 } },
+      { traceId, parentId: traceId, kind: 'step', status: 'error', errorCode: 'QUIZ_PARSE_FAILED', tokens: { prompt: 0 } },
+      { traceId, spanId: traceId, parentId: null, kind: 'workflow', status: 'error', errorCode: 'QUIZ_PARSE_FAILED' },
+    ]);
+    expect(result[1].spanId).not.toBe('request');
+  });
+
   it('keeps finished calls and skips start markers', () => {
     const result = spans.spansFromLegacyActivity([
       { requestId: 'a', operation: 'quiz_grading', status: 'started', startedAt: 1 },

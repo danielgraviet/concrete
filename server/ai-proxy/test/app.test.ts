@@ -232,6 +232,7 @@ describe("POST /v1/chat (non-stream)", () => {
       model: "deepseek/deepseek-v4-flash-0731",
       usage: TEST_USAGE,
       requestId: "gen-test-123",
+      finishReason: "stop",
       quota: QUOTA_1,
     });
     expect(usedFor(sqlite, "alice")).toBe(1);
@@ -428,6 +429,7 @@ describe("POST /v1/chat (stream)", () => {
         model: "deepseek/deepseek-v4-flash-0731",
         usage: TEST_USAGE,
         requestId: "gen-test-123",
+        finishReason: "stop",
         quota: QUOTA_1,
       },
     ]);

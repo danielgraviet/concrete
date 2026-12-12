@@ -141,6 +141,7 @@ export type GradeReport = {
 };
 
 export type GenerateQuizRequest = {
+  traceId?: string;
   topic: string;
   noteContext?: string;
   /** Primary / first source path (frontmatter). */

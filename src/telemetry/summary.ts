@@ -49,6 +49,8 @@ export type TraceRow = {
   model: string;
   status: TelemetrySpan['status'];
   error?: string;
+  errorCode?: string;
+  stage?: string;
   llmCalls: number;
   toolCalls: number;
   tokens: number;
@@ -298,9 +300,11 @@ export function traceRows(spans: TelemetrySpan[]): TraceRow[] {
       durationMs: root.durationMs,
       source: root.source,
       backend: root.backend,
-      model: modelLabel(root.kind === 'agent_run' ? (llm[0]?.model ?? root.model) : root.model),
+      model: modelLabel((root.kind === 'agent_run' || root.kind === 'workflow') ? (llm[0]?.model ?? root.model) : root.model),
       status: root.status,
       ...(root.error ? { error: root.error } : {}),
+      ...(root.errorCode ? { errorCode: root.errorCode } : {}),
+      ...(root.stage ? { stage: root.stage } : {}),
       llmCalls: llm.length,
       toolCalls: list.filter((span) => span.kind === 'tool').length,
       tokens: llm.reduce((sum, span) => sum + totalTokens(span), 0),

@@ -226,6 +226,7 @@ async function handleChat(req: Request, deps: Deps, cors: Cors, caller: Caller):
       model: completion.model,
       usage: completion.usage,
       ...(completion.id ? { requestId: completion.id } : {}),
+      ...(completion.finishReason ? { finishReason: completion.finishReason } : {}),
       quota,
     });
 

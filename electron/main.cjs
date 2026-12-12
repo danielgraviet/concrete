@@ -93,7 +93,11 @@ async function backfillTelemetry() {
   } catch {}
   spans.sort((a, b) => a.startedAt - b.startedAt);
   await fs.mkdir(path.dirname(TELEMETRY_PATH), { recursive: true });
-  await fs.writeFile(TELEMETRY_PATH, spans.map((span) => `${JSON.stringify(span)}\n`).join(''), { mode: 0o600 });
+  try {
+    await fs.writeFile(TELEMETRY_PATH, spans.map((span) => `${JSON.stringify(span)}\n`).join(''), { mode: 0o600, flag: 'wx' });
+  } catch (error) {
+    if (error?.code !== 'EEXIST') throw error;
+  }
 }
 
 const TELEMETRY_MAX_AGE_MS = 180 * 24 * 60 * 60 * 1000;
@@ -1570,14 +1574,16 @@ async function completeChat(backend, { model, messages, temperature, max_tokens,
 async function runChatCompletion(payload = {}, { onDelta, signal } = {}) {
   loadDotEnv();
   const requestId = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+  const traceId = typeof payload.traceId === 'string' ? payload.traceId.slice(0, 100) : undefined;
   const startedAt = Date.now();
   const operation = typeof payload.operation === 'string' ? payload.operation : 'chat_completion';
   const backend = resolveChatBackend(payload.backend);
   const requestedModel = payload.model ?? (backend === 'openrouter' ? DEFAULT_OPENROUTER_MODEL : backend);
+  if (traceId) await backfillTelemetry().catch(() => {});
   // Write a start event before network work so even crashes, timeouts, and
   // malformed provider responses remain visible in the activity log.
   await recordAiActivity({
-    requestId,
+    requestId, traceId,
     operation,
     startedAt,
     status: 'started',
@@ -1588,7 +1594,7 @@ async function runChatCompletion(payload = {}, { onDelta, signal } = {}) {
 
   const messages = Array.isArray(payload.messages) ? payload.messages : [];
   if (messages.length === 0) {
-    await recordAiActivity({ requestId, operation, startedAt, durationMs: Date.now() - startedAt, status: 'error', error: 'chatCompletions requires messages' });
+    await recordAiActivity({ requestId, traceId, operation, startedAt, durationMs: Date.now() - startedAt, status: 'error', error: 'chatCompletions requires messages' });
     throw new Error('chatCompletions requires messages');
   }
 
@@ -1606,8 +1612,9 @@ async function runChatCompletion(payload = {}, { onDelta, signal } = {}) {
     });
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
+    const errorCode = typeof error?.code === 'string' ? error.code : undefined;
     await recordAiActivity({
-      requestId,
+      requestId, traceId,
       operation,
       startedAt,
       durationMs: Date.now() - startedAt,
@@ -1615,18 +1622,19 @@ async function runChatCompletion(payload = {}, { onDelta, signal } = {}) {
       backend,
       model: requestedModel,
       error: message,
+      errorCode,
       metadata: payload.metadata ?? null,
     });
     await recordSpans([telemetrySpans.chatSpan({
-      requestId, operation, backend, model: requestedModel, startedAt,
-      durationMs: Date.now() - startedAt, status: 'error', error: message, usage: null,
+      requestId, traceId, operation, backend, model: requestedModel, startedAt,
+      durationMs: Date.now() - startedAt, status: 'error', error: message, errorCode, usage: null,
     })]);
     throw error;
   }
 
   const { content } = result;
   const activity = {
-    requestId, operation, startedAt, completedAt: Date.now(), durationMs: Date.now() - startedAt,
+    requestId, traceId, operation, startedAt, completedAt: Date.now(), durationMs: Date.now() - startedAt,
     status: 'success', backend, model: result.model,
     finishReason: result.finishReason ?? null,
     nativeFinishReason: result.nativeFinishReason ?? null,
@@ -1641,7 +1649,7 @@ async function runChatCompletion(payload = {}, { onDelta, signal } = {}) {
   };
   await recordAiActivity(activity);
   await recordSpans([telemetrySpans.chatSpan({
-    requestId, operation, backend, model: result.model, startedAt,
+    requestId, traceId, operation, backend, model: result.model, startedAt,
     durationMs: activity.durationMs, status: 'ok',
     usage: result.costUsd != null && result.usage ? { ...result.usage, cost: result.costUsd } : result.usage,
     costSource: costSourceFor(backend),
@@ -1714,20 +1722,38 @@ ipcMain.handle('ai:trajectories', async () => {
     return [];
   }
 });
-// Lets the renderer log failures that happen after a successful API call
-// (e.g. an unparseable quiz), keeping the raw model reply for debugging.
+// Renderer milestones use the same trace ID as their completion calls.
 ipcMain.handle('ai:recordActivity', async (_, event = {}) => {
-  return recordAiActivity({
-    requestId: typeof event.requestId === 'string' ? event.requestId : `${Date.now()}-renderer`,
+  const completedAt = Date.now();
+  const startedAt = Number.isFinite(event.startedAt) ? Math.min(event.startedAt, completedAt) : completedAt;
+  const kind = event.kind === 'workflow' || event.kind === 'step' ? event.kind : undefined;
+  const traceId = typeof event.traceId === 'string' ? event.traceId.slice(0, 100) : undefined;
+  const activity = {
+    requestId: typeof event.requestId === 'string' ? event.requestId : `${completedAt}-renderer`,
+    traceId,
+    kind,
     operation: typeof event.operation === 'string' ? event.operation.slice(0, 80) : 'renderer_event',
-    startedAt: Date.now(),
-    completedAt: Date.now(),
-    status: event.status === 'error' ? 'error' : 'info',
+    startedAt,
+    completedAt,
+    ...(kind ? { durationMs: completedAt - startedAt } : {}),
+    status: ['error', 'success'].includes(event.status) ? event.status : 'info',
+    backend: typeof event.backend === 'string' ? event.backend : undefined,
     model: typeof event.model === 'string' ? event.model : undefined,
+    stage: typeof event.stage === 'string' ? event.stage : undefined,
+    errorCode: typeof event.errorCode === 'string' ? event.errorCode : undefined,
     error: typeof event.error === 'string' ? event.error.slice(0, 2000) : undefined,
     responseText: typeof event.responseText === 'string' ? event.responseText.slice(0, 50000) : undefined,
     metadata: event.metadata && typeof event.metadata === 'object' ? event.metadata : null,
-  });
+  };
+  const span = kind ? telemetrySpans.rendererSpan(activity) : null;
+  if (span) {
+    activity.traceId = span.traceId;
+    // Seed existing history before writing a renderer-only span.
+    await backfillTelemetry().catch(() => {});
+  }
+  const saved = await recordAiActivity(activity);
+  if (span) await recordSpans([span]);
+  return saved;
 });
 
 ipcMain.handle('ai:activityClear', async () => {

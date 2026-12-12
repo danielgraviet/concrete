@@ -271,12 +271,12 @@ function createSpanCollector({ traceId, backend, model, source = 'agent', starte
 }
 
 /** A single chat completion as one span. */
-function chatSpan({ requestId, operation, backend, model, startedAt, durationMs, status, error, usage, costSource = 'provider', finishReason = null }) {
+function chatSpan({ requestId, traceId, operation, backend, model, startedAt, durationMs, status, error, errorCode, usage, costSource = 'provider', finishReason = null }) {
   const { tokens, costUsd } = normalizeUsage(usage);
   return {
-    traceId: requestId,
+    traceId: traceId ?? requestId,
     spanId: requestId,
-    parentId: null,
+    parentId: traceId ?? null,
     kind: 'llm',
     backend,
     source: operation,
@@ -285,10 +285,33 @@ function chatSpan({ requestId, operation, backend, model, startedAt, durationMs,
     durationMs,
     status,
     ...(error ? { error: String(error).slice(0, 500) } : {}),
+    ...(errorCode ? { errorCode } : {}),
     ...(finishReason ? { finishReason } : {}),
     tokens,
     costUsd,
     costSource: costUsd === null ? 'unpriced' : costSource,
+  };
+}
+
+function rendererSpan(event) {
+  const spanId = event.kind === 'workflow' ? event.traceId ?? newId() : newId();
+  return {
+    traceId: event.traceId ?? spanId,
+    spanId,
+    parentId: event.kind === 'step' ? event.traceId ?? null : null,
+    kind: event.kind,
+    source: event.operation,
+    backend: event.backend ?? 'renderer',
+    model: event.model ?? null,
+    startedAt: event.startedAt,
+    durationMs: event.durationMs,
+    status: event.status === 'error' ? 'error' : 'ok',
+    error: event.error,
+    errorCode: event.errorCode,
+    stage: event.stage,
+    tokens: emptyTokens(),
+    costUsd: null,
+    costSource: 'unpriced',
   };
 }
 
@@ -297,8 +320,10 @@ function spansFromLegacyActivity(records) {
   return records
     .filter((record) => record && (record.status === 'success' || record.status === 'error') && typeof record.startedAt === 'number')
     .filter((record) => typeof record.operation === 'string' && !record.operation.startsWith('renderer') && record.durationMs !== undefined)
-    .map((record) => chatSpan({
+    .map((record) => record.kind === 'workflow' || record.kind === 'step' ? rendererSpan(record) : chatSpan({
       requestId: String(record.requestId ?? newId()),
+      traceId: record.traceId,
+      errorCode: record.errorCode,
       operation: record.operation,
       backend: record.backend ?? 'openrouter',
       model: record.model ?? null,
@@ -337,6 +362,7 @@ module.exports = {
   normalizeUsage,
   createSpanCollector,
   chatSpan,
+  rendererSpan,
   spansFromLegacyActivity,
   spansFromTrajectory,
 };

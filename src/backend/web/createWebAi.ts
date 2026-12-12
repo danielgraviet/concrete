@@ -69,14 +69,16 @@ async function recordCall(
   startedAt: number,
   result?: AiProxyChatResult,
   error?: unknown,
-): Promise<void> {
+): Promise<string> {
+  const requestId = result?.requestId ?? crypto.randomUUID();
   const vault = getVault();
-  if (!vault) return;
+  if (!vault) return requestId;
   const completedAt = Date.now();
   const content = result?.content ?? '';
   const model = result?.model ?? request.model ?? WEB_AI_MODEL_LABEL;
   const operation = request.operation ?? 'chat_completion';
   const status = error ? 'error' : 'success';
+  const errorCode = error instanceof AiProxyError ? error.code : undefined;
   let capturedChars = 0;
   const messages = request.messages.map((message) => {
     const remaining = Math.max(0, 24_000 - capturedChars);
@@ -86,7 +88,9 @@ async function recordCall(
     return { ...message, content };
   });
   await appendWebAiActivity(vault, {
-    requestId: result?.requestId ?? `${startedAt}-${Math.random().toString(36).slice(2, 8)}`,
+    requestId,
+    traceId: request.traceId,
+    errorCode,
     operation,
     startedAt,
     completedAt,
@@ -98,6 +102,7 @@ async function recordCall(
     maxTokens: request.max_tokens ?? null,
     promptChars: request.messages.reduce((sum, message) => sum + String(message.content).length, 0),
     responseChars: content.length,
+    finishReason: result?.finishReason,
     usage: result?.usage ?? null,
     metadata: request.metadata ?? null,
     messages,
@@ -107,9 +112,11 @@ async function recordCall(
   const usage = objectOf(result?.usage);
   const cost = typeof usage.cost === 'number' && Number.isFinite(usage.cost) ? usage.cost : null;
   await appendWebAiTelemetry(vault, {
-    traceId: result?.requestId ?? `${startedAt}`,
-    spanId: crypto.randomUUID(),
-    parentId: null,
+    traceId: request.traceId ?? requestId,
+    spanId: requestId,
+    parentId: request.traceId ?? null,
+    finishReason: result?.finishReason,
+    errorCode,
     kind: 'llm',
     backend: 'openrouter',
     source: operation,
@@ -122,6 +129,7 @@ async function recordCall(
     costUsd: cost,
     costSource: cost === null ? 'unpriced' : 'provider',
   });
+  return requestId;
 }
 
 /** `AiBackend` (the desktop AI bridge shape) that talks to the Concrete AI proxy Worker. */
@@ -161,8 +169,8 @@ export function createWebAi(client: AiProxyClient, getVault: () => VaultBackend 
       const startedAt = Date.now();
       try {
         const result = await client.chat(toProxyRequest(request));
-        await recordCall(getVault, request, startedAt, result);
-        return toResult(result);
+        const requestId = await recordCall(getVault, request, startedAt, result);
+        return toResult({ ...result, requestId });
       } catch (error) {
         await recordCall(getVault, request, startedAt, undefined, error);
         throw error;
@@ -184,8 +192,8 @@ export function createWebAi(client: AiProxyClient, getVault: () => VaultBackend 
           },
           { signal: controller.signal },
         );
-        await recordCall(getVault, request, startedAt, result);
-        return toResult(result);
+        const requestId = await recordCall(getVault, request, startedAt, result);
+        return toResult({ ...result, requestId });
       } catch (error) {
         await recordCall(getVault, request, startedAt, undefined, error);
         throw error;
@@ -228,20 +236,45 @@ export function createWebAi(client: AiProxyClient, getVault: () => VaultBackend 
     recordActivity: async (event) => {
       const vault = getVault();
       if (!vault) return false;
-      const now = Date.now();
-      return appendWebAiActivity(vault, {
-        requestId: event.requestId ?? `${now}-renderer`,
-        operation: event.operation,
-        startedAt: now,
-        completedAt: now,
-        durationMs: 0,
-        status: event.status === 'error' ? 'error' : 'info',
-        backend: 'openrouter',
-        ...(event.model ? { model: event.model } : {}),
-        ...(event.error ? { error: event.error } : {}),
-        ...(event.responseText ? { responseText: event.responseText.slice(0, 20000) } : {}),
+      const completedAt = Date.now();
+      const startedAt = Math.min(event.startedAt ?? completedAt, completedAt);
+      const durationMs = completedAt - startedAt;
+      const traceId = event.traceId ?? (event.kind ? crypto.randomUUID() : undefined);
+      const backend = event.backend ?? 'openrouter';
+      const saved = await appendWebAiActivity(vault, {
+        ...event,
+        requestId: event.requestId ?? traceId ?? `${completedAt}-renderer`,
+        traceId,
+        startedAt,
+        completedAt,
+        durationMs,
+        status: event.status ?? 'info',
+        backend,
+        error: event.error?.slice(0, 2000),
+        responseText: event.responseText?.slice(0, 20000),
         metadata: event.metadata ?? null,
       });
+      if (event.kind && traceId) {
+        await appendWebAiTelemetry(vault, {
+          traceId,
+          spanId: event.kind === 'workflow' ? traceId : crypto.randomUUID(),
+          parentId: event.kind === 'step' ? event.traceId ?? null : null,
+          kind: event.kind,
+          source: event.operation,
+          backend,
+          model: event.model ?? null,
+          startedAt,
+          durationMs,
+          status: event.status === 'error' ? 'error' : 'ok',
+          error: event.error?.slice(0, 2000),
+          errorCode: event.errorCode,
+          stage: event.stage,
+          tokens: usageTokens(null),
+          costUsd: null,
+          costSource: 'unpriced',
+        });
+      }
+      return saved;
     },
 
     agentStatus: async () => ({

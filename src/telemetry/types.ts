@@ -20,7 +20,7 @@ export type TelemetrySpan = {
   traceId: string;
   spanId: string;
   parentId: string | null;
-  kind: 'llm' | 'tool' | 'agent_run';
+  kind: 'llm' | 'tool' | 'agent_run' | 'workflow' | 'step';
   backend: string;
   /** Feature that made the call: quiz_generation, create_card_fill, agent, … */
   source: string;
@@ -30,6 +30,8 @@ export type TelemetrySpan = {
   durationMs: number;
   status: 'ok' | 'error' | 'cancelled';
   error?: string;
+  errorCode?: string;
+  stage?: string;
   finishReason?: string;
   tokens: SpanTokens;
   costUsd: number | null;

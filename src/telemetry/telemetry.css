@@ -122,7 +122,7 @@
 .tm-wf-track{position:relative;height:12px;border-radius:3px;background:color-mix(in srgb,var(--mv-text) 5%,transparent)}
 .tm-wf-bar{position:absolute;top:0;bottom:0;border-radius:3px;min-width:3px}
 .tm-wf-llm{background:var(--tm-s1)}
-.tm-wf-tool{background:var(--tm-s2)}
+.tm-wf-step,.tm-wf-workflow,.tm-wf-tool{background:var(--tm-s2)}
 .tm-wf-agent_run{background:var(--tm-s1)}
 .tm-wf-bar.error{background:var(--tm-critical)}
 

@@ -27,6 +27,8 @@ const seriesColor = (index: number, label: string) => (label === OTHER ? 'var(--
 const SOURCE_LABELS: Record<string, string> = {
   agent: 'Agent',
   complete: 'Tutor chat',
+  quiz_creation: 'Quiz creation',
+  quiz_parse_failure: 'Quiz parsing',
   quiz_generation: 'Quiz generation',
   quiz_generation_fallback: 'Quiz generation (retry)',
   quiz_grading: 'Quiz grading',
@@ -258,10 +260,14 @@ function costLabel(costUsd: number | null, costSource: TelemetrySpan['costSource
   return `${formatUsd(costUsd)}${costSource === 'subscription' ? ' (sub)' : costSource === 'estimated' ? ' (est)' : ''}`;
 }
 
-function Runs({ spans, summary }: { spans: TelemetrySpan[]; summary: TelemetrySummary }) {
+function Runs({ spans, summary, openLog }: {
+  spans: TelemetrySpan[];
+  summary: TelemetrySummary;
+  openLog: (traceId: string) => void;
+}) {
   const [selected, setSelected] = useState<string | null>(null);
   const traces = summary.traces.slice(0, 200);
-  const current = selected ?? traces[0]?.traceId ?? null;
+  const current = traces.find((trace) => trace.traceId === selected)?.traceId ?? traces[0]?.traceId ?? null;
   const detail = useMemo(() => (current ? spansForTrace(spans, current) : []), [spans, current]);
   const row = traces.find((trace) => trace.traceId === current);
 
@@ -310,8 +316,24 @@ function Runs({ spans, summary }: { spans: TelemetrySpan[]; summary: TelemetrySu
                 {new Date(row.startedAt).toLocaleString()} · {formatMs(row.durationMs)} · {row.llmCalls} LLM call{row.llmCalls === 1 ? '' : 's'}, {row.toolCalls} tool call{row.toolCalls === 1 ? '' : 's'}
               </p>
             </div>
+            {detail.some((span) => span.kind === 'workflow' || span.kind === 'step') ? (
+              <Button type="button" size="1" variant="soft" color="gray" onClick={() => openLog(row.traceId)}>
+                View raw log
+              </Button>
+            ) : null}
           </header>
-          {row.error ? <p className="tm-error-text">{row.error}</p> : null}
+          <p className="tm-muted">Run ID <code>{row.traceId}</code></p>
+          {row.error ? (
+            <p className="tm-error-text">
+              {row.errorCode ? <><code>{row.errorCode}</code> · </> : null}
+              {row.stage ? `${row.stage} · ` : ''}{row.error}
+            </p>
+          ) : null}
+          {detail.filter((span) => span.parentId && span.error).map((span) => (
+            <p className="tm-error-text" key={span.spanId}>
+              {sourceLabel(span.source)} · {span.errorCode ? <><code>{span.errorCode}</code> · </> : null}{span.error}
+            </p>
+          ))}
           <Waterfall spans={detail} formatCost={(span) => costLabel(span.costUsd, span.costSource)} />
         </section>
       ) : null}
@@ -322,7 +344,11 @@ function Runs({ spans, summary }: { spans: TelemetrySpan[]; summary: TelemetrySu
 type Trajectory = { file: string; records: Array<Record<string, unknown>>; location: string };
 
 /** The raw request log and agent trajectories, kept for debugging prompts and replies. */
-function RawLog() {
+function RawLog({ traceId, clearFilter, refresh }: {
+  traceId: string | null;
+  clearFilter: () => void;
+  refresh: number;
+}) {
   const [activity, setActivity] = useState<Array<Record<string, unknown>>>([]);
   const [trajectories, setTrajectories] = useState<Trajectory[]>([]);
 
@@ -330,31 +356,40 @@ function RawLog() {
     void getBackend().ai?.activity?.().then(setActivity).catch(() => setActivity([]));
     void getBackend().ai?.trajectories?.().then(setTrajectories).catch(() => setTrajectories([]));
   }, []);
-  useEffect(load, [load]);
+  useEffect(load, [load, refresh]);
+  const entries = traceId
+    ? activity.filter((event) => (event.traceId ?? event.requestId) === traceId)
+    : activity;
 
   return (
     <div className="tm-log">
       <section className="tm-card">
         <header className="tm-card-head">
-          <h3>Recent API calls ({activity.length})</h3>
-          <Button type="button" size="1" variant="soft" color="gray" onClick={() => getBackend().ai?.activityClear?.().then(() => setActivity([]))}>
-            Clear log
-          </Button>
+          <h3>{traceId ? 'Run events' : 'Recent AI events'} ({entries.length})</h3>
+          {traceId ? (
+            <Button type="button" size="1" variant="soft" color="gray" onClick={clearFilter}>Show all events</Button>
+          ) : (
+            <Button type="button" size="1" variant="soft" color="gray" onClick={() => getBackend().ai?.activityClear?.().then(() => setActivity([]))}>
+              Clear log
+            </Button>
+          )}
         </header>
         <div className="mv-ai-activity-list">
-          {activity.length === 0 ? <p className="tm-muted">No API calls recorded yet.</p> : activity.map((event, index) => (
-            <details key={`${String(event.requestId ?? index)}-${String(event.status ?? '')}`}>
+          {traceId ? <p className="tm-muted">Run ID <code>{traceId}</code></p> : null}
+          {entries.length === 0 ? <p className="tm-muted">No matching events in the recent log.</p> : entries.map((event, index) => (
+            <details key={`${String(event.requestId ?? '')}-${String(event.operation ?? '')}-${String(event.status ?? '')}-${index}`}>
               <summary>
                 {String(event.operation ?? 'request')} · {String(event.status ?? '')} · {event.durationMs ? `${String(event.durationMs)}ms` : '—'}
+                {typeof event.errorCode === 'string' ? ` · ${event.errorCode}` : ''}
                 {typeof event.error === 'string' ? ` · ${event.error.slice(0, 80)}` : ''}
               </summary>
-              {typeof event.responseText === 'string' ? (
-                <>
-                  <p className="tm-muted">Raw model response</p>
-                  <pre>{event.responseText}</pre>
-                </>
-              ) : null}
               <pre>{JSON.stringify({ ...event, responseText: undefined, messages: undefined }, null, 2)}</pre>
+              {typeof event.responseText === 'string' ? (
+                <details>
+                  <summary>Raw model response</summary>
+                  <pre>{event.responseText}</pre>
+                </details>
+              ) : null}
               {Array.isArray(event.messages) ? (
                 <details>
                   <summary>Prompt sent</summary>
@@ -388,6 +423,7 @@ function RawLog() {
 export function TelemetryView() {
   const [spans, setSpans] = useState<TelemetrySpan[] | null>(null);
   const [range, setRange] = useState<RangeId>('7d');
+  const [logTraceId, setLogTraceId] = useState<string | null>(null);
   const [tab, setTab] = useState<Tab>('overview');
   const [now, setNow] = useState(() => Date.now());
 
@@ -451,7 +487,7 @@ export function TelemetryView() {
             role="tab"
             aria-selected={tab === id}
             className={tab === id ? 'selected' : ''}
-            onClick={() => setTab(id)}
+            onClick={() => { setLogTraceId(null); setTab(id); }}
           >
             {label}
           </button>
@@ -459,7 +495,7 @@ export function TelemetryView() {
       </nav>
 
       <main className="tm-body">
-        {tab === 'log' ? <RawLog /> : !summary || !spans ? (
+        {tab === 'log' ? <RawLog traceId={logTraceId} clearFilter={() => setLogTraceId(null)} refresh={now} /> : !summary || !spans ? (
           <p className="tm-muted">Loading…</p>
         ) : spans.length === 0 ? (
           <div className="tm-empty">
@@ -469,7 +505,10 @@ export function TelemetryView() {
         ) : tab === 'overview' ? (
           <Overview summary={summary} />
         ) : (
-          <Runs spans={spans} summary={summary} />
+          <Runs spans={spans} summary={summary} openLog={(traceId) => {
+            setLogTraceId(traceId);
+            setTab('log');
+          }} />
         )}
       </main>
     </div>

@@ -1,0 +1,9 @@
+# Copy to .dev.vars (gitignored) and fill in for `wrangler dev`.
+# The service account is the Firebase private-key JSON on ONE line. From a checkout:
+#   node -e "console.log(JSON.stringify(require('/path/to/service-account.json')))"
+FIREBASE_SERVICE_ACCOUNT={"type":"service_account","project_id":"concrete-e17d0","private_key_id":"...","private_key":"-----BEGIN PRIVATE KEY-----\n...\n-----END PRIVATE KEY-----\n","client_email":"...@concrete-e17d0.iam.gserviceaccount.com","client_id":"..."}
+
+# Optional: run against the local Firestore emulator instead of production.
+# Firebase emulators ignore auth, so the service account is not needed then.
+# Start it with: npx firebase emulators:start --only firestore
+# FIRESTORE_API_BASE=http://127.0.0.1:8080
