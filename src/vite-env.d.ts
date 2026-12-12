@@ -79,6 +79,7 @@ interface AiChatCompletionsRequest {
   max_tokens?: number;
   operation?: string;
   metadata?: Record<string, unknown>;
+  traceId?: string;
   capture?: 'preview' | 'full';
   /** OpenRouter provider routing prefs (order / fallbacks / sort). */
   provider?: {
@@ -246,10 +247,16 @@ interface Window {
     activityClear: () => Promise<boolean>;
     telemetry: () => Promise<import('./telemetry/types').TelemetrySpan[]>;
     telemetryClear: () => Promise<boolean>;
-    /** Log a renderer-side failure (with the raw model reply) to AI Activity. */
+    /** Log a renderer event to AI Activity and optionally add it to a run. */
     recordActivity: (event: {
       operation: string;
-      status?: 'error' | 'info';
+      status?: 'error' | 'info' | 'success';
+      kind?: 'workflow' | 'step';
+      traceId?: string;
+      startedAt?: number;
+      backend?: string;
+      stage?: string;
+      errorCode?: string;
       requestId?: string;
       model?: string;
       error?: string;

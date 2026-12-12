@@ -35,6 +35,7 @@ export interface AiProxyChatResult {
   model: string;
   usage: unknown;
   requestId?: string;
+  finishReason?: string;
   quota?: AiProxyQuota;
 }
 
@@ -353,6 +354,7 @@ function resultFrom(body: Record<string, unknown>): AiProxyChatResult {
     model: typeof body.model === 'string' ? body.model : 'OpenRouter',
     usage: body.usage ?? null,
     ...(typeof body.requestId === 'string' ? { requestId: body.requestId } : {}),
+    ...(typeof body.finishReason === 'string' ? { finishReason: body.finishReason } : {}),
     ...(asQuota(body.quota) ? { quota: asQuota(body.quota) } : {}),
   };
 }

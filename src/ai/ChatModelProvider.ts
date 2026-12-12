@@ -14,7 +14,7 @@ import {
   buildQuizRecreationUserPrompt,
   buildQuizGenerationUserPrompt,
 } from './quizGenerationPrompt';
-import { quizDocumentFromModelText } from './quizDocumentFromModelText';
+import { QuizParseError, quizDocumentFromModelText } from './quizDocumentFromModelText';
 import { truncateNoteContext } from './systemPrompt';
 import { normalize as normalizeAnswer, stubGradeQuiz } from './quizStubs';
 import {
@@ -239,6 +239,7 @@ export class ChatModelProvider implements AiProvider {
         messages,
         temperature: recreate ? 0 : 0.55,
         max_tokens: 16384,
+        traceId: request.traceId,
         operation: 'quiz_generation',
         metadata,
         capture: 'full',
@@ -254,6 +255,7 @@ export class ChatModelProvider implements AiProvider {
         messages,
         temperature: recreate ? 0 : 0.55,
         max_tokens: 16384,
+        traceId: request.traceId,
         operation: 'quiz_generation_fallback',
         metadata: {
           ...metadata,
@@ -265,40 +267,57 @@ export class ChatModelProvider implements AiProvider {
     }
 
     const title = topic.startsWith('Quiz ') ? topic : `Quiz ${topic}`;
-    try {
-      return quizDocumentFromModelText(result.content, title, recreate);
-    } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
-      if (this.model === OPENROUTER_MODEL_DEEPSEEK_V4_FLASH && !usedFallback) {
-        result = await ai.chatCompletions({
-          model: OPENROUTER_MODEL_LUNA,
-          messages,
-          temperature: recreate ? 0 : 0.55,
-          max_tokens: 16384,
-          operation: 'quiz_generation_fallback',
-          metadata: { ...metadata, fallbackFrom: this.model, fallbackReason: `Quiz parse failed: ${message}` },
-          capture: 'full',
-        });
-        try {
-          return quizDocumentFromModelText(result.content, title, recreate);
-        } catch (fallbackError) {
-          const fallbackMessage = fallbackError instanceof Error ? fallbackError.message : String(fallbackError);
-          throw new Error(`DeepSeek response could not be parsed (${message}); Luna fallback also failed (${fallbackMessage}).`);
-        }
-      }
-      // The API call succeeded, so keep the raw reply where the user can read it.
-      const saved = await ai
-        .recordActivity?.({
+    const parse = async (reply: AiChatCompletionsResult) => {
+      const startedAt = Date.now();
+      try {
+        return quizDocumentFromModelText(reply.content, title, recreate);
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        const saved = await ai.recordActivity?.({
           operation: 'quiz_parse_failure',
+          kind: 'step',
           status: 'error',
-          requestId: result.requestId,
-          model: result.model,
+          traceId: request.traceId,
+          startedAt,
+          stage: 'parse',
+          errorCode: 'QUIZ_PARSE_FAILED',
+          requestId: reply.requestId,
+          backend: this.id,
+          model: reply.model,
           error: message,
-          responseText: result.content,
+          responseText: reply.content,
           metadata,
-        })
-        ?.catch(() => false);
-      throw new Error(saved ? `${message} The raw model reply is saved under Settings → AI Activity.` : message);
+        })?.catch(() => false);
+        throw new QuizParseError(
+          saved && !request.traceId ? `${message} The raw model reply is saved under Settings → AI Activity.` : message,
+          { cause: error },
+        );
+      }
+    };
+
+    try {
+      return await parse(result);
+    } catch (error) {
+      if (!(error instanceof QuizParseError) || this.model !== OPENROUTER_MODEL_DEEPSEEK_V4_FLASH || usedFallback) throw error;
+      result = await ai.chatCompletions({
+        model: OPENROUTER_MODEL_LUNA,
+        messages,
+        temperature: recreate ? 0 : 0.55,
+        max_tokens: 16384,
+        traceId: request.traceId,
+        operation: 'quiz_generation_fallback',
+        metadata: { ...metadata, fallbackFrom: this.model, fallbackReason: `Quiz parse failed: ${error.message}` },
+        capture: 'full',
+      });
+      try {
+        return await parse(result);
+      } catch (fallbackError) {
+        if (!(fallbackError instanceof QuizParseError)) throw fallbackError;
+        throw new QuizParseError(
+          `DeepSeek response could not be parsed (${error.message}); Luna fallback also failed (${fallbackError.message}).`,
+          { cause: fallbackError },
+        );
+      }
     }
   }
 

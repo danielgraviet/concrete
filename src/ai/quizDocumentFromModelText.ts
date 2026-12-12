@@ -2,6 +2,8 @@ import { applyQuizGuardrails } from '../quiz/guardrails';
 import { parseQuizMarkdown } from '../quiz/parseQuizMarkdown';
 import type { QuizDocument } from '../quiz/types';
 
+export class QuizParseError extends Error {}
+
 /**
  * Pull quiz markdown out of a model reply (raw doc or fenced block),
  * parse it, and run generation guardrails.

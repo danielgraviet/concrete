@@ -1,0 +1,29 @@
+name = "concrete-notes-api"
+main = "src/index.ts"
+compatibility_date = "2026-11-01"
+compatibility_flags = ["nodejs_compat"]
+
+# Use the current Cloudflare account's generated URL: https://<name>.<subdomain>.workers.dev
+workers_dev = true
+
+# Secrets (never put them here):
+#   FIREBASE_SERVICE_ACCOUNT -> `npx wrangler secret put FIREBASE_SERVICE_ACCOUNT`
+#   Paste the FULL contents of the Firebase service-account private-key JSON file
+#   (Firebase console → Project settings → Service accounts → Generate new private key).
+#   The key grants Firestore admin access (security rules are bypassed server-side);
+#   this worker is the security boundary, so treat the secret like a database password.
+#   If reads come back 403, grant the account the Cloud Datastore User role
+#   (gcloud projects add-iam-policy-binding PROJECT --member serviceAccount:EMAIL --role roles/datastore.user).
+# For local `wrangler dev`, put it in .dev.vars (gitignored). See .dev.vars.example.
+
+[vars]
+# Firebase project the web app signs users into. Tokens must have iss/aud for this project.
+FIREBASE_PROJECT_ID = "concrete-e17d0"
+# Comma-separated list of origins allowed to call the API from a browser ("*" allows any; avoid in prod).
+ALLOWED_ORIGINS = "https://app.useconcrete.app,http://localhost:5173"
+# Optional: point at the Firestore emulator instead of production, e.g. "http://127.0.0.1:8080".
+# When this is not the default Google base, the service-account token is omitted.
+# FIRESTORE_API_BASE = "https://firestore.googleapis.com"
+
+[observability]
+enabled = true

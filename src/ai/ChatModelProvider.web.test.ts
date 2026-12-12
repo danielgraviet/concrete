@@ -78,14 +78,20 @@ describe('ChatModelProvider on web', () => {
   it('falls back to Luna on a quiz parse failure (non-proxy error)', async () => {
     const chat = vi
       .fn()
-      .mockResolvedValueOnce({ content: 'not a quiz', model: OPENROUTER_MODEL_DEEPSEEK_V4_FLASH, usage: null })
-      .mockResolvedValueOnce({ content: 'still not a quiz', model: 'openai/gpt-5.6-luna', usage: null });
-    webBackend(chat);
+      .mockResolvedValueOnce({ content: 'not a quiz', model: OPENROUTER_MODEL_DEEPSEEK_V4_FLASH, usage: null, requestId: 'first-request' })
+      .mockResolvedValueOnce({ content: 'still not a quiz', model: 'openai/gpt-5.6-luna', usage: null, requestId: 'retry-request' });
+    const save = vi.fn().mockResolvedValue(true);
+    webBackend(chat, save);
     await expect(
-      new ChatModelProvider('openrouter', OPENROUTER_MODEL_DEEPSEEK_V4_FLASH).generateQuiz({ topic: 'Cells' }),
+      new ChatModelProvider('openrouter', OPENROUTER_MODEL_DEEPSEEK_V4_FLASH).generateQuiz({ topic: 'Cells', traceId: 'quiz-run' }),
     ).rejects.toThrow(/Luna fallback also failed/);
     expect(chat).toHaveBeenCalledTimes(2);
-    expect(chat.mock.calls[1][0]).toMatchObject({ model: 'openai/gpt-5.6-luna', operation: 'quiz_generation_fallback' });
+    for (const requestId of ['first-request', 'retry-request']) {
+      expect(save).toHaveBeenCalledWith(expect.objectContaining({
+        traceId: 'quiz-run', requestId, errorCode: 'QUIZ_PARSE_FAILED',
+      }));
+    }
+    expect(chat.mock.calls[1][0]).toMatchObject({ model: 'openai/gpt-5.6-luna', operation: 'quiz_generation_fallback', traceId: 'quiz-run' });
   });
 
   it('does not fall back after an out-of-credits proxy error', async () => {

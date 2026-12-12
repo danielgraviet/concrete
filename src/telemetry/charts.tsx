@@ -281,7 +281,7 @@ export function Waterfall({
   spans: TelemetrySpan[];
   formatCost: (span: TelemetrySpan) => string | null;
 }) {
-  const rows = spans.filter((span) => span.kind !== 'agent_run');
+  const rows = spans.filter((span) => span.kind !== 'agent_run' && span.kind !== 'workflow');
   const root = spans.find((span) => span.parentId === null) ?? spans[0];
   if (!root) return null;
   const start = Math.min(...spans.map((span) => span.startedAt));
@@ -300,13 +300,16 @@ export function Waterfall({
       {list.map((span) => {
         const left = ((span.startedAt - start) / total) * 100;
         const widthPct = Math.max(0.6, (span.durationMs / total) * 100);
-        const name = span.kind === 'tool' ? span.toolName ?? 'tool' : modelLabel(span.model);
+        const kind = span.kind === 'tool' || span.kind === 'llm' ? span.kind : 'step';
+        const name = span.kind === 'tool'
+          ? span.toolName ?? 'tool'
+          : span.kind === 'llm' ? modelLabel(span.model) : span.source.replace(/_/g, ' ');
         const spanCost = formatCost(span);
         return (
           <div key={span.spanId} className="tm-wf-row" role="row">
             <span role="cell" className="tm-wf-name" title={span.error ?? name}>
-              <em className={`tm-kind tm-kind-${span.kind}`}>{span.kind === 'tool' ? 'tool' : 'llm'}</em>
-              {name}
+              <em className={`tm-kind tm-kind-${span.kind}`}>{kind}</em>
+              {name}{span.finishReason ? ` · ${span.finishReason}` : ''}
               {span.status !== 'ok' ? <b className="tm-status-error"> · {span.status}</b> : null}
             </span>
             <span role="cell" className="tm-wf-track">

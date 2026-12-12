@@ -1,6 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { AiProxyClient } from './aiProxyClient';
 import { createWebAi, toProxyRequest } from './createWebAi';
+import type { VaultBackend } from '../types';
+import { traceRows } from '../../telemetry/summary';
 import { createWebBackend, getWebIdToken, setWebIdTokenSource } from './index';
 
 function jsonResponse(status: number, body: unknown): Response {
@@ -156,6 +158,45 @@ describe('createWebAi', () => {
       configured: false,
       message: 'Sign in to use AI features.',
     });
+  });
+
+  it('links an API success and raw reply to a failed quiz creation run', async () => {
+    const files = new Map<string, string>();
+    const vault = {
+      readData: async (_root: string, key: string) => files.get(key),
+      appendData: async (_root: string, key: string, line: string) => {
+        files.set(key, (files.get(key) ?? '') + line);
+        return true;
+      },
+    } as VaultBackend;
+    const client = new AiProxyClient({
+      baseUrl: 'https://proxy.test',
+      getIdToken: async () => 'tok',
+      fetch: async () => jsonResponse(200, {
+        content: 'Generated quiz markdown', model: 'model', requestId: 'request', finishReason: 'stop',
+        usage: { prompt_tokens: 12, completion_tokens: 4 },
+      }),
+    });
+    const ai = createWebAi(client, () => vault);
+    const traceId = 'quiz-run';
+    const startedAt = Date.now();
+    await ai.chatCompletions({
+      traceId, operation: 'quiz_generation', capture: 'full', messages: [{ role: 'user', content: 'Recreate quiz' }],
+    });
+    await ai.recordActivity({
+      traceId, startedAt, kind: 'workflow', operation: 'quiz_creation', status: 'error',
+      stage: 'verify', errorCode: 'QUIZ_VERIFY_FAILED', error: 'Question 1 differs from the source.',
+    });
+
+    expect(await ai.activity()).toMatchObject([
+      { traceId, status: 'error', errorCode: 'QUIZ_VERIFY_FAILED' },
+      { traceId, requestId: 'request', status: 'success', finishReason: 'stop', responseText: 'Generated quiz markdown' },
+    ]);
+    const spans = await ai.telemetry();
+    expect(spans).toContainEqual(expect.objectContaining({ spanId: 'request', parentId: traceId, status: 'ok' }));
+    expect(traceRows(spans)).toMatchObject([
+      { traceId, source: 'quiz_creation', status: 'error', stage: 'verify', errorCode: 'QUIZ_VERIFY_FAILED', llmCalls: 1, tokens: 16 },
+    ]);
   });
 
   it('stubs desktop-only methods', async () => {

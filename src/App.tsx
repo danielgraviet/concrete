@@ -98,6 +98,7 @@ import {
   type ReviewCard,
 } from './learn';
 import { aiClient, truncateNoteContext } from './ai';
+import { QuizParseError } from './ai/quizDocumentFromModelText';
 import { resolveAiProvider } from './ai/resolveAiProvider';
 import {
   isQuizPath,
@@ -1263,7 +1264,6 @@ export default function App({ accountSlot, onShare }: { accountSlot?: ReactNode;
 
   const confirmGenerateQuiz = async (result: GenerateQuizDialogResult) => {
     if (quizJob.status === 'running') return;
-    if (controller.isDirty) await controller.persistence.flush();
 
     const sourcePaths = result.sourcePaths;
     if (sourcePaths.length === 0) {
@@ -1293,7 +1293,39 @@ export default function App({ accountSlot, onShare }: { accountSlot?: ReactNode;
       ...(quizSettings.codeCount > 0 ? (['code'] as const) : []),
     ];
 
+    const traceId = crypto.randomUUID();
+    const startedAt = Date.now();
+    const provider = aiClient.getProvider();
+    const activity = getBackend().ai;
+    const recordOutcome = async (event: {
+      status: 'success' | 'error';
+      stage: string;
+      errorCode?: string;
+      error?: string;
+      metadata?: Record<string, unknown>;
+    }) => activity?.recordActivity?.({
+      ...event,
+      traceId,
+      startedAt,
+      kind: 'workflow',
+      operation: 'quiz_creation',
+      backend: provider.id,
+      model: provider.label,
+      metadata: {
+        title: titled,
+        sourcePaths,
+        sourceIntent: result.sourceIntent,
+        pageRanges: result.pageRanges,
+        targetPath: relative,
+        ...event.metadata,
+      },
+    })?.catch(() => false);
+
+    let stage = 'prepare';
+    let questionCount: number | undefined;
     try {
+      if (controller.isDirty) await controller.persistence.flush();
+      stage = 'source';
       // Split the budget per source so a long first source can't crowd out the
       // rest; reserve room for each "### File:" header and separator.
       const perSource = recreate ? Infinity : Math.floor(QUIZ_CONTEXT_CHARS / sourcePaths.length) - 200;
@@ -1330,7 +1362,9 @@ export default function App({ accountSlot, onShare }: { accountSlot?: ReactNode;
         quizSettings.customRubric,
       );
 
+      stage = 'model';
       const generated = await aiClient.generateQuiz({
+        traceId,
         topic: titled.replace(/^Quiz\s+/, ''),
         noteContext: recreate ? noteContext : truncateNoteContext(noteContext, QUIZ_CONTEXT_CHARS),
         source: primary,
@@ -1347,6 +1381,8 @@ export default function App({ accountSlot, onShare }: { accountSlot?: ReactNode;
         autoComposition: true,
         sourceIntent: result.sourceIntent,
       });
+      questionCount = generated.questions.length;
+      stage = 'verify';
       const verification = recreate
         ? { doc: verifyRecreatedQuiz(generated, sourceBodies, pdfSourcesWithOmissions), unverified: 0 }
         : await verifyCodeQuestions(generated, sandboxProviderId);
@@ -1365,6 +1401,7 @@ export default function App({ accountSlot, onShare }: { accountSlot?: ReactNode;
       doc.source = primary;
       doc.rubric = openAnswerRubric;
 
+      stage = 'save';
       let createdPath = relative;
       if (canUseDiskVault(root)) {
         let created = '';
@@ -1383,7 +1420,7 @@ export default function App({ accountSlot, onShare }: { accountSlot?: ReactNode;
             if (!relative) throw error;
           }
         }
-        await vault.write(created, body);
+        if (!(await vault.write(created, body))) throw new Error(`Could not save the quiz to ${created}.`);
         createdPath = created;
         setContents((prev) => ({ ...prev, [created]: body }));
         // Don't steal focus mid-edit — toast lets the user open it.
@@ -1402,6 +1439,11 @@ export default function App({ accountSlot, onShare }: { accountSlot?: ReactNode;
         setContents((prev) => ({ ...prev, [relative]: body }));
       }
 
+      await recordOutcome({
+        status: 'success',
+        stage: 'complete',
+        metadata: { createdPath, questionCount: doc.questions.length, omittedPdfQuestions },
+      });
       setNewQuizPaths((current) => (current.includes(createdPath) ? current : [...current, createdPath]));
       setQuizSourceScan((n) => n + 1);
       if (quizJobRef.current === jobId) {
@@ -1417,15 +1459,25 @@ export default function App({ accountSlot, onShare }: { accountSlot?: ReactNode;
         setQuizJob({ status: 'done', title: titled, path: createdPath, note });
       }
     } catch (error) {
-      console.error('Quiz generation failed', error);
+      if (error instanceof QuizParseError) stage = 'parse';
+      const errorCode = `QUIZ_${stage.toUpperCase()}_FAILED`;
+      const message = error instanceof Error ? error.message : String(error);
+      const causeCode = error && typeof error === 'object' && 'code' in error && typeof error.code === 'string'
+        ? error.code
+        : undefined;
+      console.error('Quiz creation failed', { traceId, stage, errorCode, error });
+      const saved = await recordOutcome({
+        status: 'error',
+        stage,
+        errorCode,
+        error: message,
+        metadata: { questionCount, causeCode },
+      });
       if (quizJobRef.current === jobId) {
         setQuizJob({
           status: 'error',
           title: titled,
-          message:
-            error instanceof Error
-              ? error.message
-              : 'Quiz generation failed. Check the Tutor AI settings / network and try again.',
+          message: saved ? `${message} (${errorCode}) See Settings → AI Activity → Runs.` : message,
         });
       }
     }
