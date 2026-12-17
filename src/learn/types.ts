@@ -69,6 +69,39 @@ export type SchedState = {
   last_review?: number;
 };
 
+/** Per-review telemetry recorded for future adaptive scheduling. */
+export type ReviewMetrics = {
+  /** Active milliseconds spent on the card before checking/revealing (excludes hidden/editing time). */
+  latencyMs: number;
+  /** Total wall-clock milliseconds from card display to check/reveal. */
+  wallMs: number;
+  /** Approximate word count of the card prompt (and MCQ options), for normalizing latency. */
+  wordCount: number;
+  /** Objective correctness when checkable (MCQ or typed cloze). */
+  correct?: boolean;
+  /** Rating inferred or suggested by the system before commit. */
+  inferred?: Rating;
+  /** True when the learner chose a different rating than the inferred/suggested one. */
+  overridden?: boolean;
+  /** FSRS recall probability estimate right before this review (0..1). */
+  retrievability?: number;
+  /** Selection changes or cloze edits/backspaces before checking. */
+  changes?: number;
+  /** True if the learner opened the source note before checking. */
+  peeked?: boolean;
+};
+
+/** Compact per-card aggregate metrics stored on `StoredCard`. */
+export type CardMetrics = {
+  lastLatencyMs: number;
+  emaLatencyMs: number;
+  bestLatencyMs?: number;
+  timedReviews: number;
+  correct?: number;
+  attempts?: number;
+  overrides?: number;
+};
+
 export type StoredCard = {
   /** Missing until the card is first reviewed (or enrolled from a quiz). */
   sched?: SchedState;
@@ -80,6 +113,8 @@ export type StoredCard = {
   enrolled?: boolean;
   /** Set when the card vanished from the vault; pruned after a grace period. */
   orphanedAt?: number;
+  /** Compact per-card review telemetry (latency EMA, objective accuracy, overrides). */
+  stats?: CardMetrics;
 };
 
 export type DayStats = { newSeen: number; reviews: number; again: number };

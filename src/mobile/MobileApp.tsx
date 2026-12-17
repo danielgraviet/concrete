@@ -822,6 +822,7 @@ export default function MobileApp({ accountSlot, onShare }: { accountSlot?: Reac
                 store={review.store}
                 scheduler={review.scheduler}
                 typeCloze={review.settings.typeCloze}
+                oneClickReview={review.settings.oneClickReview}
                 onExit={() => setReviewRun(null)}
                 onOpenSource={openCardSource}
                 onEditCard={editCard}

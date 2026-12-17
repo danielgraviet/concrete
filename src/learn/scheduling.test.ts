@@ -6,7 +6,7 @@ import { ReviewStateStore } from './ReviewStateStore';
 import { Scheduler, State } from './scheduler';
 import type { ReviewSettings } from './types';
 
-const settings: ReviewSettings = { retention: 0.9, newPerDay: 20, maxReviewsPerDay: 200, typeCloze: false };
+const settings: ReviewSettings = { retention: 0.9, newPerDay: 20, maxReviewsPerDay: 200, typeCloze: false, oneClickReview: true };
 const MIN = 60_000;
 const DAY = 86_400_000;
 // Midday, so the 4am rollover never lands inside a test.

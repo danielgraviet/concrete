@@ -1,7 +1,7 @@
 import type { ReviewStateStore } from './ReviewStateStore';
 import { State, type Scheduler } from './scheduler';
 import { studyDayEnd } from './studyDay';
-import type { Rating, ReviewCard, ReviewSettings } from './types';
+import type { Rating, ReviewCard, ReviewMetrics, ReviewSettings } from './types';
 
 /** Learning cards may be shown this early when nothing else is left (Anki's default). */
 const LEARN_AHEAD_MS = 20 * 60_000;
@@ -165,11 +165,11 @@ export class ReviewSession {
     return this.isNew(id) ? 'new' : 'review';
   }
 
-  rate(card: ReviewCard, rating: Rating, now: number): void {
+  rate(card: ReviewCard, rating: Rating, now: number, metrics?: ReviewMetrics): void {
     this.lastReviewTime = now;
     this.main = this.main.filter((id) => id !== card.id);
     this.learning = this.learning.filter((id) => id !== card.id);
-    const entry = this.store.review(card, rating, now, this.scheduler);
+    const entry = this.store.review(card, rating, now, this.scheduler, metrics);
     const sched = entry.sched!;
     if ((sched.state === State.Learning || sched.state === State.Relearning) && sched.due <= studyDayEnd(now)) {
       this.learning.push(card.id);

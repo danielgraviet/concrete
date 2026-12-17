@@ -314,4 +314,63 @@ describe('ReviewStateStore storage (v2 shards)', () => {
       expect(Object.keys(JSON.parse(store.snapshot()).cards)).toHaveLength(count);
     }
   });
+
+  it('records per-card stats and enriched log entries when review metrics are supplied, and restores stats on undo', async () => {
+    const { adapter, files } = memoryAdapter();
+    const store = new ReviewStateStore('/vault', adapter);
+    await store.load();
+
+    store.review(card(1), 'good', T0, scheduler, {
+      latencyMs: 2400,
+      wallMs: 2600,
+      wordCount: 12,
+      correct: true,
+      inferred: 'good',
+      overridden: false,
+    });
+    store.review(card(1), 'easy', T0 + 86_400_000, scheduler, {
+      latencyMs: 1200,
+      wallMs: 1300,
+      wordCount: 12,
+      correct: true,
+      inferred: 'good',
+      overridden: true,
+    });
+    await save(store);
+
+    expect(store.get('card1')?.stats).toEqual({
+      lastLatencyMs: 1200,
+      emaLatencyMs: 2040,
+      bestLatencyMs: 1200,
+      timedReviews: 2,
+      attempts: 2,
+      correct: 2,
+      overrides: 1,
+    });
+
+    const logLines = files.get(LOG_FILE)!.trim().split('\n').map((line) => JSON.parse(line));
+    expect(logLines).toHaveLength(2);
+    expect(logLines[1]).toMatchObject({
+      id: 'card1',
+      r: 'easy',
+      kind: 'basic',
+      latencyMs: 1200,
+      wallMs: 1300,
+      words: 12,
+      correct: true,
+      inferred: 'good',
+      overridden: true,
+    });
+    expect(typeof logLines[1].r0).toBe('number');
+
+    store.undo();
+    expect(store.get('card1')?.stats).toEqual({
+      lastLatencyMs: 2400,
+      emaLatencyMs: 2400,
+      bestLatencyMs: 2400,
+      timedReviews: 1,
+      attempts: 1,
+      correct: 1,
+    });
+  });
 });

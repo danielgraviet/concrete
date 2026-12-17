@@ -116,7 +116,7 @@ describe('rekeying history after an edit', () => {
 
     const result = edited(applyCardEdit(md, cards[1], { kind: 'basic', front: 'Second question, reworded', back: 'Two' }));
     const next = cardsFromNote(PATH, result.markdown);
-    const session = new ReviewSession(cards, store, scheduler, { retention: 0.9, newPerDay: 20, maxReviewsPerDay: 200, typeCloze: false }, now);
+    const session = new ReviewSession(cards, store, scheduler, { retention: 0.9, newPerDay: 20, maxReviewsPerDay: 200, typeCloze: false, oneClickReview: true }, now);
     store.rekey(result.migrations, next);
     session.rekey(result.migrations, next);
 

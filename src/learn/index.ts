@@ -1,6 +1,18 @@
 import './review.css';
 
-export type { Rating, ReviewCard, BasicCard, ClozeCard, McqCard, CardSource, StoredCard, SrsFile } from './types';
+export type {
+  Rating,
+  ReviewCard,
+  BasicCard,
+  ClozeCard,
+  McqCard,
+  CardSource,
+  StoredCard,
+  SrsFile,
+  ReviewMetrics,
+  CardMetrics,
+} from './types';
+export { AUTO_ADVANCE_MS, cardWordCount, expectedLatencyMs, inferRating, updateCardMetrics } from './autoRate';
 export { CardIndex } from './CardIndex';
 export { ReviewStateStore } from './ReviewStateStore';
 export { ReviewSession, queueCounts } from './ReviewSession';

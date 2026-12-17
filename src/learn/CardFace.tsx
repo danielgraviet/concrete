@@ -191,16 +191,20 @@ export function CardFace({
   );
 }
 
-/** Rating to suggest after reveal (what Space/Enter picks). */
-export function suggestedRating(card: ReviewCard, state: FaceState, typeCloze: boolean): 'again' | 'good' {
+/** Whether an objectively checkable card (MCQ or typed cloze) was answered correctly. */
+export function isCardCorrect(card: ReviewCard, state: FaceState, typeCloze: boolean): boolean | undefined {
   if (card.kind === 'mcq') {
     const correct = new Set(card.question.options.filter((o) => o.correct).map((o) => o.id));
     const picked = new Set(state.selected);
-    const right = correct.size === picked.size && [...correct].every((id) => picked.has(id));
-    return right ? 'good' : 'again';
+    return correct.size === picked.size && [...correct].every((id) => picked.has(id));
   }
   if (card.kind === 'cloze' && typeCloze) {
-    return answersMatch(state.typed, clozeAnswer(card)) ? 'good' : 'again';
+    return answersMatch(state.typed, clozeAnswer(card));
   }
-  return 'good';
+  return undefined;
+}
+
+/** Rating to suggest after reveal (what Space/Enter picks). */
+export function suggestedRating(card: ReviewCard, state: FaceState, typeCloze: boolean): 'again' | 'good' {
+  return isCardCorrect(card, state, typeCloze) === false ? 'again' : 'good';
 }

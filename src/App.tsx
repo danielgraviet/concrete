@@ -2434,6 +2434,7 @@ export default function App({ accountSlot, onShare }: { accountSlot?: ReactNode;
               store={review.store}
               scheduler={review.scheduler}
               typeCloze={review.settings.typeCloze}
+              oneClickReview={review.settings.oneClickReview}
               onExit={() => setReviewRun(null)}
               onOpenSource={openCardSource}
               onEditCard={editCard}
