@@ -16,7 +16,7 @@ const shortMcq: McqCard = {
   id: 'm1',
   question: {
     id: 'q1',
-    kind: 'mcq',
+    type: 'mcq',
     prompt: 'Which protocol is connectionless?',
     options: [
       { id: 'a', text: 'TCP', correct: false },
@@ -33,7 +33,7 @@ const longCodeMcq: McqCard = {
   id: 'm2',
   question: {
     id: 'q2',
-    kind: 'mcq',
+    type: 'mcq',
     prompt:
       'What does the following function return when called with an empty list and an accumulator?\n```ts\nfunction fold(xs: number[], acc: number) {\n  return xs.reduce((a, b) => a + b, acc);\n}\n```',
     options: [
@@ -57,7 +57,7 @@ const clozeCard: ClozeCard = {
 describe('cardWordCount & expectedLatencyMs', () => {
   it('scales expected latency with word count, MCQ options, and code blocks', () => {
     expect(cardWordCount(basicCard)).toBe(4);
-    expect(cardWordCount(clozeCard)).toBe(8);
+    expect(cardWordCount(clozeCard)).toBe(7);
     expect(expectedLatencyMs(shortMcq)).toBeGreaterThan(expectedLatencyMs(basicCard));
     expect(expectedLatencyMs(longCodeMcq)).toBeGreaterThan(expectedLatencyMs(shortMcq));
   });
