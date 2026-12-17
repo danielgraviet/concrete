@@ -282,6 +282,19 @@ export function SettingsPanel({
           </label>
         </Flex>
         <Text size="2" weight="medium">
+          Answer flow
+        </Text>
+        <Select.Root
+          value={settings.review.oneClickReview ? 'smart' : 'manual'}
+          onValueChange={(value) => store.setReviewSettings({ oneClickReview: value === 'smart' })}
+        >
+          <Select.Trigger />
+          <Select.Content>
+            <Select.Item value="smart">One-click check &amp; smart rating</Select.Item>
+            <Select.Item value="manual">Manual check &amp; rate</Select.Item>
+          </Select.Content>
+        </Select.Root>
+        <Text size="2" weight="medium">
           Cloze answers
         </Text>
         <Select.Root

@@ -47,6 +47,8 @@ export type ReviewSettings = {
   maxReviewsPerDay: number;
   /** Type cloze answers instead of just revealing them. */
   typeCloze: boolean;
+  /** Check single-select MCQs in one click and auto-advance with a smart-inferred rating. */
+  oneClickReview: boolean;
 };
 
 export type AppSettings = {
@@ -92,6 +94,7 @@ export const DEFAULT_REVIEW_SETTINGS: ReviewSettings = {
   newPerDay: 20,
   maxReviewsPerDay: 200,
   typeCloze: false,
+  oneClickReview: true,
 };
 
 export const DEFAULT_SETTINGS: AppSettings = {
@@ -169,6 +172,8 @@ export function resolveReviewSettings(value: unknown): ReviewSettings {
     newPerDay: Math.round(clampNumber(raw.newPerDay, 0, 9999, DEFAULT_REVIEW_SETTINGS.newPerDay)),
     maxReviewsPerDay: Math.round(clampNumber(raw.maxReviewsPerDay, 0, 99999, DEFAULT_REVIEW_SETTINGS.maxReviewsPerDay)),
     typeCloze: typeof raw.typeCloze === 'boolean' ? raw.typeCloze : DEFAULT_REVIEW_SETTINGS.typeCloze,
+    oneClickReview:
+      typeof raw.oneClickReview === 'boolean' ? raw.oneClickReview : DEFAULT_REVIEW_SETTINGS.oneClickReview,
   };
 }
 

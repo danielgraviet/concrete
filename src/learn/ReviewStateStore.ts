@@ -1,9 +1,10 @@
+import { updateCardMetrics } from './autoRate';
 import { cardFingerprint } from './cardId';
 import { planMigrations } from './reconcile';
 import { newSched, type Scheduler } from './scheduler';
 import { LEGACY_FILE, LOG_FILE, MANIFEST_FILE, SHARD_COUNT, shardFile, shardOf } from './srsShards';
 import { studyDay } from './studyDay';
-import type { DayStats, Rating, ReviewCard, SrsFile, StoredCard } from './types';
+import type { DayStats, Rating, ReviewCard, ReviewMetrics, SrsFile, StoredCard } from './types';
 import { getBackend } from '../backend';
 
 const SAVE_DELAY_MS = 400;
@@ -224,7 +225,13 @@ export class ReviewStateStore {
     this.changed();
   }
 
-  review(card: ReviewCard, rating: Rating, now: number, scheduler: Scheduler): StoredCard {
+  review(
+    card: ReviewCard,
+    rating: Rating,
+    now: number,
+    scheduler: Scheduler,
+    metrics?: ReviewMetrics,
+  ): StoredCard {
     const before = this.data.cards[card.id];
     const day = studyDay(now);
     const dayBefore = this.data.days[day];
@@ -232,20 +239,50 @@ export class ReviewStateStore {
     if (this.undoStack.length > 50) this.undoStack.shift();
 
     const wasNew = !before?.sched || before.sched.state === 0;
+    const retrievability =
+      metrics?.retrievability ??
+      (before?.sched && before.sched.state !== 0
+        ? Math.round(scheduler.retrievability(before.sched, now) * 10000) / 10000
+        : undefined);
     const sched = scheduler.next(before?.sched, rating, now);
-    const entry: StoredCard = { ...this.entryFor(card), ...(before?.enrolled ? { enrolled: true } : {}), sched };
+    const stats = metrics ? updateCardMetrics(before?.stats, rating, metrics) : before?.stats;
+    const entry: StoredCard = {
+      ...this.entryFor(card),
+      ...(before?.enrolled ? { enrolled: true } : {}),
+      ...(stats ? { stats } : {}),
+      sched,
+    };
     this.put(card.id, entry);
 
-    const stats = { ...(dayBefore ?? { newSeen: 0, reviews: 0, again: 0 }) };
-    stats.reviews += 1;
-    if (wasNew) stats.newSeen += 1;
-    if (rating === 'again') stats.again += 1;
-    this.data.days[day] = stats;
+    const statsDay = { ...(dayBefore ?? { newSeen: 0, reviews: 0, again: 0 }) };
+    statsDay.reviews += 1;
+    if (wasNew) statsDay.newSeen += 1;
+    if (rating === 'again') statsDay.again += 1;
+    this.data.days[day] = statsDay;
     this.manifestDirty = true;
 
-    void this.adapter
-      .append(LOG_FILE, `${JSON.stringify({ t: now, id: card.id, r: rating, s: before?.sched?.state ?? 0, due: sched.due })}\n`)
-      .catch(() => {});
+    const logRow = {
+      t: now,
+      id: card.id,
+      r: rating,
+      s: before?.sched?.state ?? 0,
+      due: sched.due,
+      ...(metrics
+        ? {
+            kind: card.kind,
+            latencyMs: Math.max(0, Math.round(metrics.latencyMs)),
+            wallMs: Math.max(0, Math.round(metrics.wallMs)),
+            words: metrics.wordCount,
+            ...(metrics.correct !== undefined ? { correct: metrics.correct } : {}),
+            ...(metrics.inferred ? { inferred: metrics.inferred } : {}),
+            ...(metrics.overridden ? { overridden: true } : {}),
+            ...(retrievability !== undefined ? { r0: retrievability } : {}),
+            ...(metrics.changes ? { changes: metrics.changes } : {}),
+            ...(metrics.peeked ? { peeked: true } : {}),
+          }
+        : {}),
+    };
+    void this.adapter.append(LOG_FILE, `${JSON.stringify(logRow)}\n`).catch(() => {});
     this.changed();
     return entry;
   }

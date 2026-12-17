@@ -147,6 +147,8 @@
 }
 .srs-ratings { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; width: 100%; }
 .srs-rate {
+  position: relative;
+  overflow: hidden;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -167,6 +169,23 @@
 .srs-rate-good .srs-rate-label { color: var(--srs-review); }
 .srs-rate-easy .srs-rate-label { color: var(--srs-new); }
 .srs-rate.suggested { border-color: var(--mv-text); box-shadow: 0 0 0 1px var(--mv-text) inset; }
+.srs-rate.auto-advancing::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 3px;
+  background: var(--mv-text);
+  opacity: 0.7;
+  transform-origin: left;
+  animation: srs-auto-progress 850ms linear forwards;
+}
+@keyframes srs-auto-progress {
+  from { transform: scaleX(0); }
+  to { transform: scaleX(1); }
+}
+.srs-auto-prompt { padding: 8px 0; }
 .srs-hints { margin: 14px 0 0; text-align: center; font-size: 11px; color: var(--mv-muted); }
 
 .srs-done {
