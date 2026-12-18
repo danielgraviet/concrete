@@ -5,6 +5,7 @@ export const FIREBASE_JWKS_URL =
 
 export interface AuthedUser {
   uid: string;
+  verifiedEmail?: string;
 }
 
 export type TokenVerifier = (token: string) => Promise<AuthedUser>;
@@ -51,7 +52,11 @@ export function createFirebaseVerifier(
     if (typeof payload.iat !== "number" || payload.iat > nowSec + CLOCK_TOLERANCE_SEC) {
       throw new AuthError("iat in the future");
     }
-    return { uid: payload.sub };
+    return {
+      uid: payload.sub,
+      verifiedEmail: payload.email_verified === true && typeof payload.email === "string"
+        ? payload.email.trim().toLowerCase() : undefined,
+    };
   };
 }
 

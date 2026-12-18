@@ -12,6 +12,8 @@ workers_dev = true
 # For local `wrangler dev`, put it in .dev.vars (gitignored):  OPENROUTER_API_KEY=sk-or-...
 
 [vars]
+# SHA-256 of the lowercase verified owner email. Independent of quota exemptions.
+METRICS_OWNER_EMAIL_SHA256 = "36e6187cb6bbe3beeed5fb6fe7495fd61654e1c5b282f298d1c3f6d0ca84f5bc"
 # Firebase project the web app signs users into. Tokens must have iss/aud for this project.
 FIREBASE_PROJECT_ID = "concrete-e17d0"
 # Comma-separated list of web origins allowed to call the proxy ("*" allows any; avoid in prod).

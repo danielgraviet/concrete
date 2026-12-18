@@ -17,6 +17,7 @@ export function makeD1(): { d1: D1Database; sqlite: DatabaseSync } {
   }
   const stmt = (sql: string, args: unknown[]) => ({
     bind: (...a: unknown[]) => stmt(sql, a),
+    all: async () => ({ results: sqlite.prepare(sql).all(...(args as never[])) }),
     first: async () => (sqlite.prepare(sql).get(...(args as never[])) as unknown) ?? null,
     run: async () => {
       sqlite.prepare(sql).run(...(args as never[]));

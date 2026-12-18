@@ -24,3 +24,9 @@ describe('visibleSettingsSections', () => {
     expect(ids({ localAgents: false, localTelemetry: true })).toContain('activity');
   });
 });
+
+it('only adds User metrics after owner authorization', () => {
+  const web = { localAgents: false, localTelemetry: false };
+  expect(visibleSettingsSections(web, true)).toContainEqual(['metrics', 'User metrics']);
+  expect(ids(web)).not.toContain('metrics');
+});

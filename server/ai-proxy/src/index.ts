@@ -1,3 +1,4 @@
+import { metrics } from "./metrics";
 import { handleRequest } from "./app";
 import { createFirebaseVerifier } from "./auth";
 import { BurstLimiter } from "./burst";
@@ -15,6 +16,8 @@ export default {
     const config = loadConfig(env);
     return handleRequest(req, {
       config,
+      ownerEmailHash: env.METRICS_OWNER_EMAIL_SHA256,
+      metrics: period => metrics(env, period),
       verifyToken: createFirebaseVerifier(config.firebaseProjectId),
       quota: new D1QuotaStore(env.DB),
       upstream: {

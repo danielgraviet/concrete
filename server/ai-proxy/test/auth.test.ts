@@ -18,8 +18,10 @@ beforeAll(async () => {
   verify = createFirebaseVerifier(PROJECT, createLocalJWKSet({ keys: [jwk] }), () => NOW);
 });
 
-function token(over: { iss?: string; aud?: string; sub?: string | null; iat?: number; exp?: number; kid?: string; key?: CryptoKey } = {}) {
+function token(over: { email_verified?: unknown; iss?: string; aud?: string; sub?: string | null; iat?: number; exp?: number; kid?: string; key?: CryptoKey } = {}) {
   const claims: Record<string, unknown> = {};
+  claims.email = "Owner@Example.com";
+  claims.email_verified = over.email_verified;
   if (over.sub !== null) claims.sub = over.sub ?? "user-123";
   return new SignJWT(claims)
     .setProtectedHeader({ alg: "RS256", kid: over.kid ?? "k1" })
@@ -33,6 +35,11 @@ function token(over: { iss?: string; aud?: string; sub?: string | null; iat?: nu
 describe("createFirebaseVerifier", () => {
   it("accepts a valid token and returns uid = sub", async () => {
     expect(await verify(await token())).toEqual({ uid: "user-123" });
+  });
+
+  it("requires boolean email verification", async () => {
+    expect((await verify(await token({ email_verified: "true" }))).verifiedEmail).toBeUndefined();
+    expect((await verify(await token({ email_verified: true }))).verifiedEmail).toBe("owner@example.com");
   });
 
   it.each([
