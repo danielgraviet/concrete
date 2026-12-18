@@ -1,10 +1,12 @@
 import { handleRequest } from "./app";
-import { createFirebaseVerifier } from "./auth";
+import { createFirebaseVerifier, createUnifiedVerifier } from "./auth";
 import { BurstLimiter } from "./burst";
 import { loadConfig, hasVaultAccess, type Env } from "./config";
 import { getAccessToken } from "./googleauth";
 import { FirestoreClient } from "./firestore";
 import { NotesRepo } from "./repo";
+import { FirestoreTokenStore } from "./tokens";
+import { createOAuthAccessVerifier, FirestoreOAuthStore } from "./oauth";
 
 export type { Env } from "./config";
 
@@ -12,21 +14,34 @@ export type { Env } from "./config";
 const burst = new BurstLimiter(3, 30, 60_000);
 
 export default {
-  async fetch(req: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
+  async fetch(req: Request, env: Env, _ctx: ExecutionContext): Promise<Response> {
     const config = loadConfig(env);
-    const openRepo = (uid: string): NotesRepo => {
+    const makeFirestore = (): FirestoreClient => {
       const needsToken = config.serviceAccount !== null && hasVaultAccess(config);
-      const client = new FirestoreClient({
+      return new FirestoreClient({
         projectId: config.firebaseProjectId,
         apiBase: config.firestoreApiBase,
         ...(needsToken ? { getAccessToken: () => getAccessToken(config.serviceAccount!) } : {}),
       });
-      return new NotesRepo(client, uid);
     };
+    const firestore = hasVaultAccess(config) ? makeFirestore() : null;
+    const tokenStore = firestore ? new FirestoreTokenStore(firestore) : undefined;
+    const oauthStore = firestore ? new FirestoreOAuthStore(firestore) : undefined;
+    const verifyFirebase = createFirebaseVerifier(config.firebaseProjectId);
+    const verifyToken = createUnifiedVerifier({
+      verifyFirebase,
+      verifyPat: tokenStore ? (t) => tokenStore.verify(t) : undefined,
+      verifyOAuth: oauthStore ? createOAuthAccessVerifier(oauthStore) : undefined,
+    });
+    const openRepo = (uid: string): NotesRepo => new NotesRepo(firestore ?? makeFirestore(), uid);
+
     return handleRequest(req, {
       config,
-      verifyToken: createFirebaseVerifier(config.firebaseProjectId),
+      verifyToken,
+      verifyFirebase,
       openRepo,
+      tokenStore,
+      oauthStore,
       burst,
       log: (entry) => console.log(JSON.stringify(entry)),
     });

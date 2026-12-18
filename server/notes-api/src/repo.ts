@@ -223,6 +223,31 @@ export class NotesRepo {
     return sealed.map((doc) => String(doc?.text ?? "")).join("") + String(head.text ?? "");
   }
 
+  /** Write a single-document app-data entry under `users/{uid}/data/`. */
+  async writeData(key: string, text: string): Promise<void> {
+    if (!key) throw new InvalidPathError("Data key is empty");
+    this.checkSize(key, text);
+    const headId = encodeDataKey(key);
+    await this.client.patchDoc(`${this.data()}/${headId}`, {
+      key,
+      text,
+      updatedAt: nowIso(),
+      parts: 0,
+    });
+  }
+
+  /** Delete an app-data entry if present (ignores 404). */
+  async deleteData(key: string): Promise<void> {
+    if (!key) throw new InvalidPathError("Data key is empty");
+    const headId = encodeDataKey(key);
+    try {
+      await this.client.deleteDoc(`${this.data()}/${headId}`);
+    } catch (err) {
+      if (err && typeof err === "object" && "status" in err && (err as { status: number }).status === 404) return;
+      throw err;
+    }
+  }
+
   // ── Internals ─────────────────────────────────────────────────────────────
 
   private notes(): string {

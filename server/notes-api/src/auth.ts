@@ -1,10 +1,16 @@
 import { createRemoteJWKSet, jwtVerify, type JWTVerifyGetKey } from "jose";
+import { ALL_SCOPES, type Scope } from "./scopes";
 
 export const FIREBASE_JWKS_URL =
   "https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com";
 
+export type AuthMethod = "firebase" | "pat" | "oauth";
+
 export interface AuthedUser {
   uid: string;
+  scopes?: readonly Scope[];
+  authMethod?: AuthMethod;
+  tokenId?: string;
 }
 
 export type TokenVerifier = (token: string) => Promise<AuthedUser>;
@@ -51,7 +57,35 @@ export function createFirebaseVerifier(
     if (typeof payload.iat !== "number" || payload.iat > nowSec + CLOCK_TOLERANCE_SEC) {
       throw new AuthError("iat in the future");
     }
-    return { uid: payload.sub };
+    return { uid: payload.sub, scopes: ALL_SCOPES, authMethod: "firebase" };
+  };
+}
+
+/**
+ * Unified token verifier supporting:
+ * - Personal Access Tokens (`cnt_pat_...`)
+ * - OAuth 2.1 access tokens (`cnt_oa_...`)
+ * - Firebase ID tokens (RS256 JWTs)
+ */
+export function createUnifiedVerifier(opts: {
+  verifyFirebase: TokenVerifier;
+  verifyPat?: (token: string) => Promise<AuthedUser | null>;
+  verifyOAuth?: (token: string) => Promise<AuthedUser | null>;
+}): TokenVerifier {
+  return async (token: string) => {
+    if (token.startsWith("cnt_oa_")) {
+      if (!opts.verifyOAuth) throw new AuthError("OAuth tokens not supported");
+      const user = await opts.verifyOAuth(token);
+      if (!user) throw new AuthError("invalid or expired OAuth access token");
+      return user;
+    }
+    if (token.startsWith("cnt_pat_") || token.startsWith("cnt_")) {
+      if (!opts.verifyPat) throw new AuthError("PATs not supported");
+      const user = await opts.verifyPat(token);
+      if (!user) throw new AuthError("invalid or revoked personal access token");
+      return user;
+    }
+    return opts.verifyFirebase(token);
   };
 }
 

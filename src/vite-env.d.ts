@@ -10,6 +10,8 @@ interface ImportMetaEnv {
   readonly VITE_TARGET?: 'desktop' | 'web';
   /** Web build only: base URL of the Concrete AI proxy Worker (`server/ai-proxy`). */
   readonly VITE_AI_PROXY_URL?: string;
+  /** Web build only: base URL of the Concrete Notes & Learning API Worker (`server/notes-api`). */
+  readonly VITE_NOTES_API_URL?: string;
 }
 
 type VaultWatchType = 'add' | 'change' | 'unlink' | 'addDir' | 'unlinkDir';

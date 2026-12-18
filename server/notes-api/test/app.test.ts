@@ -11,11 +11,20 @@ import {
 } from "./helpers";
 
 describe("handleRequest routing", () => {
-  it("serves /health without auth", async () => {
+  it("serves /health without auth (and subsystem details with ?details=true)", async () => {
     const { deps } = makeRouteDeps();
     const res = await handleRequest(apiRequest("GET", "/health", { token: null }), deps);
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ ok: true, vault: true });
+
+    const detailed = await handleRequest(apiRequest("GET", "/health?details=true", { token: null }), deps);
+    expect(detailed.status).toBe(200);
+    expect(await detailed.json()).toMatchObject({
+      ok: true,
+      vault: true,
+      service: "concrete-notes-api",
+      subsystems: { firestore: true, mcp: true, openapi: true },
+    });
   });
 
   it("answers 405 for non-GET /health and 404 for unknown routes", async () => {
