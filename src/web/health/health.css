@@ -1,6 +1,10 @@
 .health-page {
-  min-height: 100vh;
-  min-height: 100dvh;
+  box-sizing: border-box;
+  height: 100vh;
+  height: 100dvh;
+  overflow-y: auto;
+  overflow-x: hidden;
+  -webkit-overflow-scrolling: touch;
   background: var(--mv-bg, var(--color-background));
   color: var(--mv-text, var(--gray-12));
   padding: 40px 16px 64px;
