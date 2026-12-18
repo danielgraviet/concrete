@@ -12,6 +12,10 @@
  *   - CLI commands (`health`, `write`, `brief`, `gaps`, `signal`, `signals`, `search`, `read`, `context`, `token`)
  */
 
+import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { once } from "node:events";
+import { checkAgentTools } from "../../../src/web/health/agentCheck";
 import http from "node:http";
 import { execFile } from "node:child_process";
 import path from "node:path";
@@ -125,6 +129,36 @@ describe("Option B E2E (real HTTP + Firestore REST + OAuth + MCP + CLI)", () => 
     return child;
   };
 
+  it("signs the CLI in through a state-checked PKCE callback with read access only", async () => {
+    const home = await mkdtemp(path.join(tmpdir(), "concrete-login-"));
+    const child = execFileAsync(process.execPath, [CLI_PATH, "login", "--url", apiServer.url], {
+      env: { ...process.env, HOME: home, CONCRETE_TOKEN: "" }, timeout: 10000,
+    });
+    try {
+      const [text] = await once(child.child.stderr!, "data");
+      const url = new URL(String(text).trim().split("\n").at(-1)!);
+      expect(url.searchParams.get("scope")).toBe("read");
+      const invalid = await fetch(url.searchParams.get("redirect_uri")! + "?state=wrong");
+      expect(invalid.status).toBe(400);
+      const approval = await fetch(apiServer.url + "/oauth/authorize", {
+        method: "POST", headers: { authorization: "Bearer fb:alice", accept: "application/json" },
+        body: url.searchParams,
+      });
+      const result = await approval.json() as { redirect_uri: string };
+      expect((await fetch(result.redirect_uri)).ok).toBe(true);
+      const { stdout } = await child;
+      expect(JSON.parse(stdout)).toMatchObject({ ok: true, scopes: "read" });
+      const config = JSON.parse(await readFile(path.join(home, ".config/concrete/config.json"), "utf8"));
+      expect(config.token).toBeTruthy();
+      expect(stdout).not.toContain(config.token);
+      expect(config.refresh_token).toBeUndefined();
+    } finally {
+      child.child.kill();
+      await child.catch(() => {});
+      await rm(home, { force: true, recursive: true });
+    }
+  });
+
   it("serves valid OpenAPI 3.1 spec pointing at the live server", async () => {
     const res = await fetch(`${apiServer.url}/openapi.json`);
     expect(res.status).toBe(200);
@@ -173,6 +207,7 @@ describe("Option B E2E (real HTTP + Firestore REST + OAuth + MCP + CLI)", () => 
       "# Write-Ahead Log\n\n" + "Durability ensures committed transactions survive crashes by appending changes sequentially before modifying data pages. ".repeat(5),
     );
 
+    expect(await checkAgentTools(apiServer.url, patCreated.token, new AbortController().signal)).toContain("Passed");
     const search = JSON.parse((await runCli(["search", "snapshot"], patCreated.token)).stdout) as { hits: Array<{ path: string }> };
     expect(search.hits.map((h) => h.path)).toEqual(["Systems/MVCC.md"]);
 

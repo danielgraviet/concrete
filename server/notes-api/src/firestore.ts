@@ -181,6 +181,27 @@ export class FirestoreClient {
     }
   }
 
+  /** batchGet returns unordered results. Keep encoded data keys literal in resource names. */
+  async getDocs(paths: string[]): Promise<Array<Record<string, unknown> | null>> {
+    const names = paths.map(path => `${this.docNamePrefix()}/${path}`);
+    const unique = [...new Set(names)];
+    const byName = new Map<string, Record<string, unknown> | null>();
+    // Limit response size when a shard approaches Firestore's document size limit.
+    for (let offset = 0; offset < unique.length; offset += 16) {
+      const documents = unique.slice(offset, offset + 16);
+      const rows = await this.request("POST", `${this.base}:batchGet`, { documents });
+      if (!Array.isArray(rows)) throw new FirestoreError(502, undefined, "Invalid batch response");
+      for (const row of rows) {
+        if (row.found?.name) byName.set(row.found.name, decodeFields(row.found.fields ?? {}));
+        else if (row.missing) byName.set(row.missing, null);
+      }
+    }
+    return names.map(name => {
+      if (!byName.has(name)) throw new FirestoreError(502, undefined, "Incomplete batch response");
+      return byName.get(name)!;
+    });
+  }
+
   /** Every document of a collection, optionally masked to a few field paths. */
   async listDocs(
     relCollection: string,
@@ -220,12 +241,9 @@ export class FirestoreClient {
           : undefined;
     const structuredQuery: Record<string, unknown> = { from: [{ collectionId }] };
     if (where) structuredQuery.where = where;
-    if (opts.limit !== undefined) structuredQuery.limit = { limit: opts.limit };
-    const parent = relParent
-      ? `${this.docNamePrefix()}/${relParent.split("/").map(encodeURIComponent).join("/")}`
-      : this.docNamePrefix();
-    const items = (await this.request("POST", `${this.base}:runQuery`, {
-      parent,
+    if (opts.limit !== undefined) structuredQuery.limit = opts.limit;
+    const parent = relParent ? this.url(relParent) : this.base;
+    const items = (await this.request("POST", `${parent}:runQuery`, {
       structuredQuery,
     })) as unknown as RunQueryResponseItem[];
     const out: Array<{ id: string; fields: Record<string, unknown> }> = [];

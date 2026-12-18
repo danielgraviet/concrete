@@ -6,6 +6,7 @@
  * (OAuth 2.1 access token, PAT, or Firebase ID token) and scopes as `/v1/*`.
  */
 
+import { FirestoreError } from "./firestore";
 import { hasScope, type Scope } from "./scopes";
 import type { NotesRepo } from "./repo";
 import { searchNotes } from "./search";
@@ -17,7 +18,7 @@ import type { Cors } from "./http";
 
 const SUPPORTED_PROTOCOL_VERSIONS = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"] as const;
 const DEFAULT_PROTOCOL_VERSION = "2025-03-26";
-const SERVER_INFO = { name: "concrete-notes-mcp", version: "0.2.0" };
+const SERVER_INFO = { name: "concrete-notes-mcp", version: "0.3.0" };
 
 interface JsonRpcRequest {
   jsonrpc: "2.0";
@@ -71,7 +72,7 @@ const TOOLS: ToolDef[] = [
     inputSchema: {
       type: "object",
       properties: {
-        category: { type: "string", enum: ["revisit", "bridge", "verify", "frontier"] },
+        category: { type: "string", description: "Revisit due or fragile material, bridge unresolved links or signals, verify untested notes, or explore frontier candidates such as isolated notes. These are clues, not mastery assessments.", enum: ["revisit", "bridge", "verify", "frontier"] },
         limit: { type: "integer", minimum: 1, maximum: 100, description: "Max gaps to return (default 20)." },
         refresh: { type: "boolean", description: "Bypass cache and rescan the vault." },
       },
@@ -114,11 +115,15 @@ const TOOLS: ToolDef[] = [
   },
   {
     name: "get_vault_overview",
-    description: "List all note paths, folders, counts, and study stats (optionally counting due cards across SRS shards).",
+    description: "Get counts and study stats. Use summary=true for counts only, or page through paths with nextOffset.",
     requiredScope: "read",
     inputSchema: {
       type: "object",
       properties: {
+        summary: { type: "boolean", description: "Omit note and folder listings." },
+        prefix: { type: "string", description: "Match the start of a vault-relative path, e.g. Systems/." },
+        offset: { type: "integer", minimum: 0 },
+        limit: { type: "integer", minimum: 1, maximum: 100, description: "Page size per list (default 30)." },
         due: { type: "boolean", description: "Include total due cards count (reads SRS shards)." },
       },
       additionalProperties: false,
@@ -275,8 +280,12 @@ async function dispatchOne(raw: unknown, caller: McpCaller): Promise<JsonRpcResp
               resources: { subscribe: false, listChanged: false },
             },
             serverInfo: SERVER_INFO,
-            instructions:
-              "Start with get_learning_brief to understand mastery and gaps. Use search_notes/get_note_context/read_note to drill into specifics. Call log_learning_signal whenever the user struggles with or asks to learn a new topic.",
+            instructions: [
+              hasScope(caller.scopes, "read") &&
+                "Start with get_learning_brief. If unavailable, use get_vault_overview with summary=true, then search_notes and read_note. Check source notes before inferring mastery.",
+              hasScope(caller.scopes, "signals") && "Only call log_learning_signal when the user asks to record a signal.",
+              hasScope(caller.scopes, "write") && "Only write notes at the user's request. write_note replaces the entire body.",
+            ].filter(Boolean).join(" "),
           },
         };
       }
@@ -287,7 +296,10 @@ async function dispatchOne(raw: unknown, caller: McpCaller): Promise<JsonRpcResp
           jsonrpc: "2.0",
           id,
           result: {
-            tools: TOOLS.map(({ name, description, inputSchema }) => ({ name, description, inputSchema })),
+            tools: TOOLS.filter(tool => hasScope(caller.scopes, tool.requiredScope))
+              .map(({ name, description, inputSchema, requiredScope }) => ({
+                name, description, inputSchema, annotations: { readOnlyHint: requiredScope === "read" },
+              })),
           },
         };
       case "tools/call": {
@@ -295,11 +307,22 @@ async function dispatchOne(raw: unknown, caller: McpCaller): Promise<JsonRpcResp
         const args = (msg.params?.arguments && typeof msg.params.arguments === "object"
           ? msg.params.arguments
           : {}) as Record<string, unknown>;
-        const result = await callTool(name, args, caller);
+        const result = await callTool(name, args, caller).catch(error => {
+          const fallback = name === "get_learning_brief" || name === "find_knowledge_gaps"
+            ? " Use get_vault_overview with summary=true, then search_notes for specific topics."
+            : "";
+          if (error instanceof FirestoreError) {
+            return toolError(`Firestore request failed (HTTP ${error.status}).${fallback}`);
+          }
+          if (error instanceof Error && /too many subrequests/i.test(error.message)) {
+            return toolError("The vault scan exceeded its request budget." + fallback);
+          }
+          throw error;
+        });
         return isNotification ? null : { jsonrpc: "2.0", id, result };
       }
       case "resources/list":
-        return { jsonrpc: "2.0", id, result: { resources: RESOURCES } };
+        return { jsonrpc: "2.0", id, result: { resources: hasScope(caller.scopes, "read") ? RESOURCES : [] } };
       case "resources/read": {
         const uri = typeof msg.params?.uri === "string" ? msg.params.uri : "";
         const result = await readResource(uri, caller);
@@ -311,8 +334,7 @@ async function dispatchOne(raw: unknown, caller: McpCaller): Promise<JsonRpcResp
     }
   } catch (err) {
     if (isNotification) return null;
-    const message = err instanceof Error ? err.message : "Internal MCP error";
-    return rpcError(id, -32603, message);
+    return rpcError(id, -32603, "Could not complete the MCP request.");
   }
 }
 
@@ -327,6 +349,21 @@ async function callTool(
   }
   if (!hasScope(caller.scopes, def.requiredScope)) {
     return toolError(`Insufficient scope: "${def.requiredScope}" is required for ${name}.`);
+  }
+
+  const properties = def.inputSchema.properties as Record<string, {
+    type: string; enum?: string[]; minimum?: number; maximum?: number;
+  }>;
+  for (const [key, value] of Object.entries(args)) {
+    if (!Object.hasOwn(properties, key)) return toolError(`Unknown argument ${key} for ${name}.`);
+    const rule = properties[key];
+    if (rule.type === "integer") {
+      if (typeof value !== "number" || !Number.isSafeInteger(value) ||
+          value < (rule.minimum ?? 0) || value > (rule.maximum ?? Number.MAX_SAFE_INTEGER)) {
+        return toolError(`${key} must be an integer from ${rule.minimum ?? 0} to ${rule.maximum ?? Number.MAX_SAFE_INTEGER}.`);
+      }
+    } else if (typeof value !== rule.type) return toolError(`${key} must be a ${rule.type}.`);
+    if (rule.enum && !rule.enum.includes(String(value))) return toolError(`${key} must be one of ${rule.enum.join(", ")}.`);
   }
 
   const { repo, now } = caller;
@@ -409,9 +446,18 @@ async function callTool(
       const due = includeDue
         ? await countDue(manifest, (index) => repo.readData(shardFile(index)), now())
         : null;
+      const offset = Number(args.offset ?? 0);
+      const end = offset + Number(args.limit ?? 30);
+      const prefix = String(args.prefix ?? "");
+      const notes = tree.notes.filter(n => n.path.startsWith(prefix));
+      const folders = tree.folders.filter(path => path.startsWith(prefix));
       const payload = {
-        notes: tree.notes.map((n) => ({ path: n.path, updatedAt: n.updatedAt, size: n.size })),
-        folders: tree.folders,
+        ...(!args.summary && {
+          notes: notes.slice(offset, end).map(({ path, updatedAt, size }) => ({ path, updatedAt, size })),
+          folders: folders.slice(offset, end),
+          nextOffset: end < Math.max(notes.length, folders.length) ? end : null,
+        }),
+        matches: { notes: notes.length, folders: folders.length },
         counts: { notes: tree.notes.length, folders: tree.folders.length },
         study: { ...study, ...(due !== null ? { dueNow: due } : {}), shards: shardCount(manifest) },
       };

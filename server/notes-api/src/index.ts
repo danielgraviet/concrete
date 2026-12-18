@@ -42,6 +42,12 @@ export default {
       openRepo,
       tokenStore,
       oauthStore,
+      // The Worker and web app roll out independently. Never send consent
+      // parameters to a deployment that would serve the ordinary app shell.
+      supportsConsent: async url => {
+        const response = await fetch(url, { method: "HEAD", redirect: "manual", signal: AbortSignal.timeout(3000) });
+        return response.ok && response.headers.get("x-concrete-consent") === "1";
+      },
       burst,
       log: (entry) => console.log(JSON.stringify(entry)),
     });

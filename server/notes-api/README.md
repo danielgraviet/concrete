@@ -34,7 +34,7 @@ Schema semantics (frontmatter, `[[wikilinks]]`, `Q :: A` cards, quiz markdown, `
 ```sh
 cd server/notes-api
 npm install
-npm test          # 67 tests, no network
+npm test          # includes loopback HTTP tests
 ```
 
 ### 1. Service account key
@@ -68,9 +68,21 @@ gcloud projects add-iam-policy-binding concrete-e17d0 \
 npm run deploy     # wrangler deploy
 ```
 
-## Getting a token to try it
+## Connect an agent
 
-The bearer token is a Firebase ID token for your own account. From a signed-in web session, `await firebase.auth().currentUser.getIdToken()` in the browser console on the app gives you one (they expire in ~1h). A long-lived flow (OAuth login command, Settings → API token) is the natural next step.
+Add the deployed Worker URL with `/mcp` as a remote MCP server. Choose OAuth and start with `read`. Check the account, callback origin and requested permissions in Concrete before approving. A client name is self-reported. Only enable `signals` for deliberate learning updates or `write` for editing.
+
+For the CLI, run `node bin/concrete.mjs login --url https://<worker>` on the machine with your browser. Open the printed link within three minutes. The callback listens only on loopback and checks state. The CLI uses PKCE, defaults to read access, and stores only the one-hour access token and URL in `~/.config/concrete/config.json`. Run login again when it expires. Environment variables and explicit flags override that file.
+
+Set `VITE_NOTES_API_URL` in the web build and point `CONCRETE_APP_URL` at that app. The Worker checks the `X-Concrete-Consent` response header on `HEAD /connect` before offering browser authorization. The previous manual approval form remains available during a rolling update. Never share an ID token with an agent.
+
+## Reading a workspace
+
+Start with `get_learning_brief`. Check HTTP status, JSON-RPC errors and `result.isError`. If analysis fails, call `get_vault_overview` with `{"summary":true}`, then `search_notes` and `read_note`. An isolated note is evidence about linking, not the learner’s ability.
+
+The overview defaults to 30 entries per list. Use `prefix` to filter, then pass `nextOffset` as `offset` until it is null. Keep the prefix and limit unchanged. Counts describe the full vault and matches describe the filtered lists.
+
+For end-to-end verification, sign in and use **Test agent** on the web app’s `/health` page. It reads one note when available, rebuilds the brief and checks gaps. It never displays the contents. Automatic health polling does not perform these reads.
 
 ## HTTP API
 
@@ -208,7 +220,7 @@ The web app pays comparable costs per session; this worker is a second client, n
 ## Limitations (v1)
 
 - No `watch`/push; poll `GET /v1/notes` or `GET /v1/brief` when the agent needs fresh state.
-- OAuth consent currently accepts a Firebase ID token pasted from a signed-in tab (or sent via `Authorization: Bearer <firebase-id-token>`).
+- CLI login requires a browser on the same machine. Remote agents can use OAuth directly.
 
 ## Option B: Unified Learning API, Auth, Remote MCP, OpenAPI, & CLI
 
@@ -239,11 +251,10 @@ The web app pays comparable costs per session; this worker is a second client, n
 ### CLI (`bin/concrete.mjs`)
 
 ```sh
-node server/notes-api/bin/concrete.mjs config set --url https://<worker> --token cnt_pat_...
+node server/notes-api/bin/concrete.mjs login --url https://<worker> --scopes read,signals
 node server/notes-api/bin/concrete.mjs brief --markdown
 node server/notes-api/bin/concrete.mjs gaps --category bridge
 node server/notes-api/bin/concrete.mjs signal "Postgres MVCC" --kind confusion --summary "Mixed up snapshot isolation" --source codex
-node server/notes-api/bin/concrete.mjs token create my-agent --scopes read,signals --days 30
 ```
 
 ## Deploy checklist
