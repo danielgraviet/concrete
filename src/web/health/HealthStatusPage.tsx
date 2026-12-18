@@ -7,6 +7,7 @@ import {
   type SystemCheck,
   type SystemStatus,
 } from './checks';
+import { checkAgentTools } from './agentCheck';
 import './health.css';
 
 const STATUS_LABEL: Record<SystemStatus, string> = {
@@ -17,7 +18,7 @@ const STATUS_LABEL: Record<SystemStatus, string> = {
 };
 
 const OVERALL_HEADLINE: Record<HealthReport['overall'], string> = {
-  operational: 'All configured systems operational',
+  operational: 'Automated checks passed',
   degraded: 'Partial degradation detected',
   down: 'System outage detected',
 };
@@ -26,6 +27,30 @@ const GROUP_ORDER: CheckGroup[] = ['Core', 'AI Proxy', 'Notes & Learning API'];
 const AUTO_REFRESH_MS = 30_000;
 
 export function HealthStatusPage({ session }: { session: WebSession }) {
+  const [agentCheck, setAgentCheck] = useState<{ status: SystemStatus; detail: string }>();
+  const [testing, setTesting] = useState(false);
+  const [uid, setUid] = useState<string>();
+  useEffect(() => session.auth.onChange(user => {
+    setUid(user?.uid);
+    setAgentCheck(undefined);
+  }), [session]);
+
+  async function testAgent() {
+    if (!notesApiUrl || testing || !uid) return;
+    setTesting(true);
+    setAgentCheck(undefined);
+    try {
+      const token = await session.auth.getIdToken();
+      if (!token || session.auth.currentUser()?.uid !== uid) return;
+      const detail = await checkAgentTools(notesApiUrl, token, AbortSignal.timeout(30000));
+      if (session.auth.currentUser()?.uid === uid) setAgentCheck({ status: 'operational', detail });
+    } catch (err) {
+      if (session.auth.currentUser()?.uid === uid) setAgentCheck({
+        status: 'degraded', detail: err instanceof Error ? err.message : 'Agent check failed.',
+      });
+    } finally { setTesting(false); }
+  }
+
   const [report, setReport] = useState<HealthReport | null>(null);
   const [checking, setChecking] = useState(true);
   const [autoRefresh, setAutoRefresh] = useState(true);
@@ -77,6 +102,7 @@ export function HealthStatusPage({ session }: { session: WebSession }) {
     return GROUP_ORDER.map((group) => ({ group, items: map.get(group) ?? [] })).filter((g) => g.items.length > 0);
   }, [report]);
 
+  const overall = agentCheck?.status === 'degraded' && report?.overall === 'operational' ? 'degraded' : report?.overall;
   return (
     <main className="health-page">
       <div className="health-container">
@@ -92,11 +118,11 @@ export function HealthStatusPage({ session }: { session: WebSession }) {
           </a>
         </header>
 
-        <section className="health-banner" data-status={report?.overall ?? 'unconfigured'}>
+        <section className="health-banner" data-status={overall ?? 'unconfigured'}>
           <div>
             <div className="health-banner-title">
-              <span className="health-dot" data-status={report?.overall ?? 'unconfigured'} aria-hidden="true" />
-              <span>{report ? OVERALL_HEADLINE[report.overall] : 'Checking systems…'}</span>
+              <span className="health-dot" data-status={overall ?? 'unconfigured'} aria-hidden="true" />
+              <span>{report ? OVERALL_HEADLINE[overall ?? report.overall] : 'Checking systems…'}</span>
             </div>
             <div className="health-banner-meta">
               {report
@@ -138,6 +164,19 @@ export function HealthStatusPage({ session }: { session: WebSession }) {
                 </div>
               </div>
             ))}
+            {group === 'Notes & Learning API' && notesApiUrl && session.mode === 'firebase' && (
+              <div className="health-row">
+                <div className="health-row-main">
+                  <div className="health-row-label">Signed-in agent check</div>
+                  <div role="status" className="health-row-detail">{agentCheck?.detail ?? (uid
+                    ? 'Reads one note and rebuilds the learning brief on demand.'
+                    : 'Sign in to Concrete to test your vault.')}</div>
+                </div>
+                <button className="health-back" disabled={!uid || testing} onClick={testAgent}>
+                  {testing ? 'Testing…' : 'Test agent'}
+                </button>
+              </div>
+            )}
           </section>
         ))}
       </div>

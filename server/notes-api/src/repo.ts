@@ -210,15 +210,43 @@ export class NotesRepo {
 
   // ── App data (`.vault/*` files) ───────────────────────────────────────────
 
+  // A repository belongs to one request and UID. Coalesce parallel reads from
+  // learning, context and due-count callers without caching across writes.
+  private pending: Array<{
+    path: string;
+    resolve: (doc: Record<string, unknown> | null) => void;
+    reject: (error: unknown) => void;
+  }> = [];
+
+  private readDataDoc(id: string): Promise<Record<string, unknown> | null> {
+    return new Promise((resolve, reject) => {
+      this.pending.push({ path: `${this.data()}/${id}`, resolve, reject });
+      if (this.pending.length === 1) queueMicrotask(() => void this.flushReads());
+    });
+  }
+
+  private async flushReads(): Promise<void> {
+    const batch = this.pending;
+    this.pending = [];
+    try {
+      const docs = batch.length === 1
+        ? [await this.client.getDoc(batch[0].path)]
+        : await this.client.getDocs(batch.map(item => item.path));
+      batch.forEach((item, index) => item.resolve(docs[index]));
+    } catch (error) {
+      batch.forEach(item => item.reject(error));
+    }
+  }
+
   /** Stored text for `key` (reassembling sealed append chunks), or null. */
   async readData(key: string): Promise<string | null> {
     const headId = encodeDataKey(key);
-    const head = await this.client.getDoc(`${this.data()}/${headId}`);
+    const head = await this.readDataDoc(headId);
     if (head === null) return null;
     const parts = numberOr(head.parts, 0);
     if (!parts) return String(head.text ?? "");
     const sealed = await Promise.all(
-      Array.from({ length: parts }, (_, i) => this.client.getDoc(`${this.data()}/${headId}~${i}`)),
+      Array.from({ length: parts }, (_, i) => this.readDataDoc(`${headId}~${i}`)),
     );
     return sealed.map((doc) => String(doc?.text ?? "")).join("") + String(head.text ?? "");
   }

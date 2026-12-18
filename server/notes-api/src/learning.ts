@@ -78,6 +78,7 @@ export interface LearningBrief {
   version: 1;
   generatedAt: string;
   cached: boolean;
+  warning?: string;
   stats: BriefStats;
   revisit: GapItem[];
   bridge: GapItem[];
@@ -117,6 +118,7 @@ export async function getLearningBrief(
     version: 1,
     generatedAt: computed.payload.generatedAt,
     cached: computed.cached,
+    ...(computed.warning && { warning: computed.warning }),
     stats: computed.payload.stats,
     revisit: computed.payload.gaps.filter((g) => g.category === "revisit").slice(0, limit),
     bridge: computed.payload.gaps.filter((g) => g.category === "bridge").slice(0, limit),
@@ -130,7 +132,7 @@ export async function getLearningBrief(
 export async function findKnowledgeGaps(
   deps: LearningDeps,
   opts: { category?: GapCategory | null; limit?: number; refresh?: boolean } = {},
-): Promise<{ generatedAt: string; cached: boolean; total: number; gaps: GapItem[] }> {
+): Promise<{ generatedAt: string; cached: boolean; warning?: string; total: number; gaps: GapItem[] }> {
   const limit = clampInt(opts.limit, 20, 1, 100);
   const computed = await computeOrLoad(deps, Boolean(opts.refresh));
   const filtered = opts.category
@@ -139,6 +141,7 @@ export async function findKnowledgeGaps(
   return {
     generatedAt: computed.payload.generatedAt,
     cached: computed.cached,
+    ...(computed.warning && { warning: computed.warning }),
     total: filtered.length,
     gaps: filtered.slice(0, limit),
   };
@@ -149,6 +152,7 @@ export function renderBriefMarkdown(brief: LearningBrief): string {
   const lines: string[] = [];
   const s = brief.stats;
   lines.push("# Concrete Learning Brief");
+  if (brief.warning) lines.push(brief.warning);
   lines.push(`Generated: ${brief.generatedAt}`);
   lines.push("");
   lines.push(
@@ -197,7 +201,7 @@ export function renderBriefMarkdown(brief: LearningBrief): string {
 async function computeOrLoad(
   deps: LearningDeps,
   forceRefresh: boolean,
-): Promise<{ payload: CachedBriefPayload; cached: boolean }> {
+): Promise<{ payload: CachedBriefPayload; cached: boolean; warning?: string }> {
   const now = deps.now();
   const [tree, manifestRaw, signalsRaw, cachedRaw] = await Promise.all([
     deps.listTree(),
@@ -228,7 +232,11 @@ async function computeOrLoad(
     fingerprint,
     now,
   });
-  await deps.writeData(BRIEF_CACHE_FILE, JSON.stringify(payload));
+  try {
+    await deps.writeData(BRIEF_CACHE_FILE, JSON.stringify(payload));
+  } catch {
+    return { payload, cached: false, warning: "Computed successfully, but the brief could not be cached." };
+  }
   return { payload, cached: false };
 }
 

@@ -98,6 +98,19 @@ describe("OAuth 2.1 + PKCE + Dynamic Client Registration", () => {
       expect(html).not.toContain("<script>");
       expect(html).toContain("&lt;script&gt;");
 
+      const app = await handleRequest(new Request(authUrl), { ...deps, supportsConsent: async () => true });
+      expect(app.status).toBe(302);
+      const connect = new URL(app.headers.get("location")!);
+      expect(connect.pathname).toBe("/connect");
+      expect(connect.search).toBe("");
+      expect(new URLSearchParams(connect.hash.slice(1)).get("state")).toBe("xyz123");
+      const review = await handleRequest(new Request(authUrl, { headers: { accept: "application/json" } }), deps);
+      expect(await review.json()).toMatchObject({ scopes: ["read", "signals"], redirectUri: "https://chatgpt.com/aip/oauth/callback" });
+      const defaults = new URL(authUrl);
+      defaults.searchParams.delete("scope");
+      const preview = await handleRequest(new Request(defaults, { headers: { accept: "application/json" } }), deps);
+      expect(await preview.json()).toMatchObject({ scopes: ["read"] });
+
       // 4. Approve via POST (form-encoded, returning 302 with code & state)
       const approveBody = new URLSearchParams({
         response_type: "code",

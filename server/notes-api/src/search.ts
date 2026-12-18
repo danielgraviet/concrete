@@ -35,14 +35,15 @@ export function searchNotes(
     }
     const lines = note.body.replace(/\r\n?/g, "\n").split("\n");
     const bodyLower = note.body.toLowerCase();
-    if (!terms.every((term) => bodyLower.includes(term))) continue;
-    const hitLine = lines.findIndex((line) => terms.some((term) => line.toLowerCase().includes(term)));
+    const bodyTerms = terms.filter(term => !pathLower.includes(term));
+    if (!bodyTerms.every(term => bodyLower.includes(term))) continue;
+    const hitLine = lines.findIndex((line) => bodyTerms.some((term) => line.toLowerCase().includes(term)));
     hits.push({
       hit: {
         path: note.path,
         title: titleOf(note.path),
         line: hitLine >= 0 ? hitLine : null,
-        snippet: hitLine >= 0 ? snippetOf(lines[hitLine] ?? "", terms) : "",
+        snippet: hitLine >= 0 ? snippetOf(lines[hitLine] ?? "", bodyTerms) : "",
       },
       allInPath: false,
     });

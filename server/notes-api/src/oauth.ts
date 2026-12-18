@@ -253,6 +253,7 @@ export function createOAuthAccessVerifier(store: OAuthStore, now: () => number =
 
 export interface OAuthDeps {
   store: OAuthStore;
+  supportsConsent?: (url: URL) => Promise<boolean>;
   /** Strictly verifies a Firebase ID token (cannot mint codes from PATs/OAuth). */
   verifyFirebase: TokenVerifier;
   issuer: string;
@@ -298,7 +299,7 @@ export async function handleOAuthRoute(req: Request, url: URL, deps: OAuthDeps):
   }
 
   if (pathname === "/oauth/authorize") {
-    if (req.method === "GET") return renderAuthorizePage(url, deps);
+    if (req.method === "GET") return renderAuthorizePage(url, deps, req.headers.get("accept")?.includes("application/json"));
     if (req.method === "POST") return submitAuthorize(req, deps);
     return json(405, { error: "method_not_allowed" }, cors);
   }
@@ -387,7 +388,7 @@ async function validateAuthorizeParams(params: URLSearchParams, store: OAuthStor
   if (method !== "S256" || challenge.length < 43) {
     return { ok: false, error: "invalid_request", description: "PKCE code_challenge with method S256 is required." };
   }
-  const requestedScopes = parseAgentScopes(params.get("scope"));
+  const requestedScopes = parseAgentScopes(params.get("scope"), ["read"]);
   if (requestedScopes.length === 0) {
     return { ok: false, error: "invalid_scope", description: "No supported scopes requested." };
   }
@@ -401,10 +402,31 @@ async function validateAuthorizeParams(params: URLSearchParams, store: OAuthStor
   };
 }
 
-async function renderAuthorizePage(url: URL, deps: OAuthDeps): Promise<Response> {
+async function renderAuthorizePage(url: URL, deps: OAuthDeps, asJson = false): Promise<Response> {
   const validated = await validateAuthorizeParams(url.searchParams, deps.store);
   if (!validated.ok) {
     return oauthError(400, validated.error, validated.description, deps.cors);
+  }
+  // Return only validated metadata, never a token. The app uses this same
+  // endpoint again on submission so the consent view and grant agree.
+  if (asJson) {
+    return json(200, {
+      clientName: validated.client.clientName,
+      redirectUri: validated.redirectUri,
+      scopes: validated.scopes,
+    }, { ...deps.cors, "cache-control": "no-store" });
+  }
+  const connect = new URL("/connect", deps.appUrl);
+  const ready = await deps.supportsConsent?.(connect).catch(() => false);
+  if (ready) {
+    connect.hash = new URLSearchParams({
+      response_type: "code", client_id: validated.client.clientId, redirect_uri: validated.redirectUri,
+      state: validated.state, scope: formatScope(validated.scopes), code_challenge: validated.codeChallenge,
+      code_challenge_method: "S256",
+    }).toString();
+    return new Response(null, { status: 302, headers: {
+      location: connect.href, "cache-control": "no-store", "referrer-policy": "no-referrer",
+    } });
   }
   const html = consentHtml({
     clientName: validated.client.clientName,
@@ -638,6 +660,7 @@ function isAllowedRedirectUri(raw: string): boolean {
   } catch {
     return false;
   }
+  if (parsed.username || parsed.password || parsed.hash) return false;
   if (parsed.protocol === "https:") return true;
   if (parsed.protocol === "http:" && (parsed.hostname === "localhost" || parsed.hostname === "127.0.0.1")) {
     return true;
@@ -716,6 +739,7 @@ function consentHtml(props: {
     textarea { width: 100%; box-sizing: border-box; min-height: 78px; padding: 10px; border: 1px solid #cfcfc8; border-radius: 8px; font-family: ui-monospace, monospace; font-size: 12px; }
     .hint { font-size: 12px; color: #666660; margin: 6px 0 16px; }
     .actions { display: flex; gap: 10px; }
+    summary { cursor: pointer; font-size: 13px; margin: 16px 0; }
     button { flex: 1; padding: 10px 14px; border-radius: 8px; border: 1px solid transparent; font-weight: 600; cursor: pointer; font-size: 14px; }
     .approve { background: #1a1a18; color: #fff; }
     .deny { background: #fff; color: #1a1a18; border-color: #cfcfc8; }
@@ -729,6 +753,8 @@ function consentHtml(props: {
     <ul>
       ${scopes.map((s) => `<li><code>${escapeHtml(s)}</code></li>`).join("\n      ")}
     </ul>
+    <p>Return to <strong>${escapeHtml(new URL(props.redirectUri).origin)}</strong> after approval.</p>
+    <p>Browser sign-in is unavailable on this deployment. Try again later or use advanced sign-in.</p>
     <form method="POST" action="/oauth/authorize">
       <input type="hidden" name="response_type" value="code" />
       <input type="hidden" name="client_id" value="${escapeHtml(props.clientId)}" />
@@ -737,13 +763,13 @@ function consentHtml(props: {
       <input type="hidden" name="scope" value="${escapeHtml(props.scope)}" />
       <input type="hidden" name="code_challenge" value="${escapeHtml(props.codeChallenge)}" />
       <input type="hidden" name="code_challenge_method" value="S256" />
-      <label for="id_token">Firebase ID token</label>
-      <textarea id="id_token" name="id_token" placeholder="Paste ID token from ${escapeHtml(props.appUrl)}" required></textarea>
-      <div class="hint">From a signed-in tab on ${escapeHtml(props.appUrl)}, run <code>await firebase.auth().currentUser.getIdToken()</code> in DevTools Console.</div>
-      <div class="actions">
-        <button class="deny" type="submit" name="decision" value="deny" formnovalidate>Deny</button>
+      <details>
+        <summary>Advanced sign-in with a Firebase ID token</summary>
+        <label for="id_token">Your short-lived Concrete ID token</label>
+        <input type="password" id="id_token" name="id_token" autocomplete="off" />
         <button class="approve" type="submit" name="decision" value="approve">Authorize</button>
-      </div>
+      </details>
+      <button class="deny" type="submit" name="decision" value="deny" formnovalidate>Deny</button>
     </form>
   </main>
 </body>

@@ -69,8 +69,8 @@ export async function countDue(
 ): Promise<number> {
   const count = shardCount(manifest);
   let due = 0;
-  for (let i = 0; i < count; i += 1) {
-    const raw = await readShard(i);
+  const shards = await Promise.all(Array.from({ length: count }, (_, i) => readShard(i)));
+  for (const [i, raw] of shards.entries()) {
     const shard = parseShard(raw, i);
     if (!shard) continue;
     for (const card of Object.values(shard)) {

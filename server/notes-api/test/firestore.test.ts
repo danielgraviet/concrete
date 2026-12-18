@@ -66,10 +66,11 @@ describe("FirestoreClient", () => {
     expect(found[0].fields).toEqual({ path: "B.md", body: "b" });
 
     const body = fake.calls[fake.calls.length - 1].body as Record<string, unknown>;
-    expect(String(body.parent)).toBe(`projects/${TEST_PROJECT}/databases/(default)/documents/users/u1`);
+    expect(body).not.toHaveProperty("parent");
+    expect(fake.calls.at(-1)?.url).toMatch(/\/documents\/users\/u1:runQuery$/);
     const structured = body.structuredQuery as Record<string, unknown>;
     expect(structured.from).toEqual([{ collectionId: "notes" }]);
-    expect(structured.limit).toEqual({ limit: 1 });
+    expect(structured.limit).toBe(1);
     const where = structured.where as { fieldFilter: Record<string, unknown> };
     expect(where.fieldFilter.op).toBe("EQUAL");
   });
