@@ -100,7 +100,7 @@ export function makeFakeFirestore() {
       limit?: { limit?: number };
     };
     const collectionId = structured.from?.[0]?.collectionId ?? "";
-    const collection = `${parentRel}/${collectionId}`;
+    const collection = parentRel ? `${parentRel}/${collectionId}` : collectionId;
     const filters = unwrapFilters(structured.where);
     const limit = structured.limit?.limit;
     const out: Array<{ name: string; fields: Record<string, Record<string, unknown>> }> = [];
@@ -360,6 +360,15 @@ export class FakeVaultRepo {
   async readData(key: string): Promise<string | null> {
     const file = this.dataFiles.get(key);
     return file ? file.parts.join("") + file.head : null;
+  }
+
+  async writeData(key: string, text: string): Promise<void> {
+    if (byteLength(text) > MAX_PAYLOAD_BYTES) throw new PayloadTooLargeError(key, byteLength(text), MAX_PAYLOAD_BYTES);
+    this.dataFiles.set(key, { head: text, parts: [] });
+  }
+
+  async deleteData(key: string): Promise<void> {
+    this.dataFiles.delete(key);
   }
 }
 

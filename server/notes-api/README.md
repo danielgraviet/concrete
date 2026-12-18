@@ -207,10 +207,44 @@ The web app pays comparable costs per session; this worker is a second client, n
 
 ## Limitations (v1)
 
-- Linked cards (app-made cards in `.vault/cards-v2-shard-*.json`) are not yet part of `cards` in context responses; note-native and quiz cards are.
-- No `watch`/push; poll `GET /v1/notes` when the agent needs fresh state.
-- Token bootstrap is manual (browser console). A `concrete login` command or Settings-issued token is the planned next step.
-- The planned stdio MCP server will wrap these endpoints 1:1, so agents get the same operations without curl.
+- No `watch`/push; poll `GET /v1/notes` or `GET /v1/brief` when the agent needs fresh state.
+- OAuth consent currently accepts a Firebase ID token pasted from a signed-in tab (or sent via `Authorization: Bearer <firebase-id-token>`).
+
+## Option B: Unified Learning API, Auth, Remote MCP, OpenAPI, & CLI
+
+### Auth (Firebase ID token, PAT, or OAuth 2.1)
+
+- **Firebase ID token** — full owner scopes (`read`, `write`, `signals`, `admin`).
+- **Personal Access Tokens (`cnt_pat_...`)** — SHA-256 hashed in top-level Firestore `api_tokens/{hash}` (plaintext returned once, denied to client SDKs by `firestore.rules`). Manage via `GET/POST /v1/tokens` and `DELETE /v1/tokens/{id}` (`admin` scope only — PATs cannot mint or revoke tokens).
+- **OAuth 2.1 + PKCE (`cnt_oa_...` / `cnt_or_...`)** — standards-compliant discovery & registration for ChatGPT/Claude Remote MCP and Custom GPT Actions:
+  - `GET /.well-known/oauth-protected-resource` (RFC 9728)
+  - `GET /.well-known/oauth-authorization-server` (RFC 8414)
+  - `POST /oauth/register` (RFC 7591 dynamic client registration)
+  - `GET/POST /oauth/authorize` (PKCE S256 consent screen + JSON mode)
+  - `POST /oauth/token` (`authorization_code` + rotating `refresh_token`)
+  - `POST /oauth/revoke` (RFC 7009)
+  - Unauthenticated requests to `/v1/*` and `/mcp` return `401` with `WWW-Authenticate: Bearer resource_metadata="<origin>/.well-known/oauth-protected-resource"`.
+
+### Learning intelligence endpoints
+
+- `GET /v1/brief` (`?refresh=true&limit=5&format=json|markdown`) — compact snapshot with `revisit`, `bridge`, `verify`, `frontier`, `strongAreas`, and `recentSignals`. Scans note-native, quiz, and linked cards (`.vault/cards-v2-*`), joins FSRS state, and caches in `.vault/learning-brief.json` keyed by vault/signal fingerprint + 10-minute TTL.
+- `GET /v1/gaps` (`?category=revisit|bridge|verify|frontier&limit=20&refresh=true`) — ranked knowledge gap list.
+- `GET /v1/signals`, `POST /v1/signals`, `DELETE /v1/signals/{id}` — cross-agent write-back stored in `.vault/learning-signals.json` (capped at 1,000 entries). Kinds: `confusion`, `question`, `gap`, `mastered`, `work_context`, `study_note`. A later `mastered` signal clears prior open signals for the same topic.
+
+### Remote MCP & OpenAPI
+
+- `POST /mcp` — Streamable HTTP MCP (JSON-RPC 2.0) exposing 9 scope-checked tools (`get_learning_brief`, `find_knowledge_gaps`, `log_learning_signal`, `list_learning_signals`, `get_vault_overview`, `search_notes`, `read_note`, `get_note_context`, `write_note`) and 3 resources (`concrete://brief`, `concrete://gaps`, `concrete://signals`).
+- `GET /openapi.json` — OpenAPI 3.1.0 spec for Custom GPT Actions and client generators.
+
+### CLI (`bin/concrete.mjs`)
+
+```sh
+node server/notes-api/bin/concrete.mjs config set --url https://<worker> --token cnt_pat_...
+node server/notes-api/bin/concrete.mjs brief --markdown
+node server/notes-api/bin/concrete.mjs gaps --category bridge
+node server/notes-api/bin/concrete.mjs signal "Postgres MVCC" --kind confusion --summary "Mixed up snapshot isolation" --source codex
+node server/notes-api/bin/concrete.mjs token create my-agent --scopes read,signals --days 30
+```
 
 ## Deploy checklist
 

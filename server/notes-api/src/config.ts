@@ -6,6 +6,10 @@ export interface Env {
   FIREBASE_SERVICE_ACCOUNT?: string;
   /** REST base override (Firestore emulator for local dev). */
   FIRESTORE_API_BASE?: string;
+  /** Optional public origin override for OAuth metadata & OpenAPI servers[]. */
+  PUBLIC_URL?: string;
+  /** Optional Concrete web app URL shown on the OAuth consent page. */
+  CONCRETE_APP_URL?: string;
 }
 
 import { parseServiceAccount, type ServiceAccount } from "./googleauth";
@@ -17,9 +21,14 @@ export interface Config {
   serviceAccount: ServiceAccount | null;
   /** Documents REST base, e.g. https://firestore.googleapis.com or an emulator URL. */
   firestoreApiBase: string;
+  /** Optional canonical external URL (falls back to request origin when unset). */
+  publicUrl?: string;
+  /** Concrete web app URL (for consent screen guidance). */
+  appUrl?: string;
 }
 
 export const DEFAULT_FIRESTORE_BASE = "https://firestore.googleapis.com";
+export const DEFAULT_APP_URL = "https://app.useconcrete.app";
 
 function list(value: string | undefined): string[] {
   return (value ?? "")
@@ -31,11 +40,15 @@ function list(value: string | undefined): string[] {
 export function loadConfig(env: Env): Config {
   const rawAccount = (env.FIREBASE_SERVICE_ACCOUNT ?? "").trim();
   const serviceAccount = rawAccount ? parseServiceAccount(rawAccount) : null;
+  const publicUrl = (env.PUBLIC_URL ?? "").trim().replace(/\/$/, "") || undefined;
+  const appUrl = (env.CONCRETE_APP_URL ?? "").trim().replace(/\/$/, "") || DEFAULT_APP_URL;
   return {
     firebaseProjectId: (env.FIREBASE_PROJECT_ID ?? "").trim(),
     allowedOrigins: list(env.ALLOWED_ORIGINS),
     serviceAccount,
     firestoreApiBase: (env.FIRESTORE_API_BASE ?? "").trim().replace(/\/$/, "") || DEFAULT_FIRESTORE_BASE,
+    ...(publicUrl ? { publicUrl } : {}),
+    appUrl,
   };
 }
 

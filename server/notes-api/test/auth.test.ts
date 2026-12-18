@@ -30,7 +30,7 @@ describe("firebase token verifier", () => {
   it("accepts a well-formed ID token and returns the uid", async () => {
     const { verifier, sign } = await makeVerifier();
     const token = await sign({ subject: "uid-42" });
-    await expect(verifier(token)).resolves.toEqual({ uid: "uid-42" });
+    await expect(verifier(token)).resolves.toMatchObject({ uid: "uid-42", authMethod: "firebase" });
   });
 
   it("rejects a token whose sub is missing", async () => {

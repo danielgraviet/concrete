@@ -39,6 +39,12 @@ export function encodeValue(value: unknown): Record<string, unknown> {
   if (typeof value === "number") {
     return Number.isInteger(value) ? { integerValue: String(value) } : { doubleValue: value };
   }
+  if (Array.isArray(value)) {
+    return { arrayValue: { values: value.map((item) => encodeValue(item)) } };
+  }
+  if (typeof value === "object") {
+    return { mapValue: toDocumentFields(value as Record<string, unknown>) };
+  }
   throw new FirestoreError(0, undefined, `Unsupported field value type: ${typeof value}`);
 }
 
@@ -215,8 +221,11 @@ export class FirestoreClient {
     const structuredQuery: Record<string, unknown> = { from: [{ collectionId }] };
     if (where) structuredQuery.where = where;
     if (opts.limit !== undefined) structuredQuery.limit = { limit: opts.limit };
+    const parent = relParent
+      ? `${this.docNamePrefix()}/${relParent.split("/").map(encodeURIComponent).join("/")}`
+      : this.docNamePrefix();
     const items = (await this.request("POST", `${this.base}:runQuery`, {
-      parent: `${this.docNamePrefix()}/${relParent.split("/").map(encodeURIComponent).join("/")}`,
+      parent,
       structuredQuery,
     })) as unknown as RunQueryResponseItem[];
     const out: Array<{ id: string; fields: Record<string, unknown> }> = [];
