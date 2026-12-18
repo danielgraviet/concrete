@@ -1,10 +1,9 @@
 import { lazy, Suspense, useEffect, useState, type ReactNode } from 'react';
-import { Avatar, Button, Callout, DropdownMenu, Flex, Spinner, Text } from '@radix-ui/themes';
-import { BrandLogo } from '../branding/BrandLogo';
-import { settingsStore } from '../settings';
+import { Avatar, DropdownMenu, Flex, Spinner, Text } from '@radix-ui/themes';
 import type { CloudUser } from '../backend/cloud/AuthProvider';
 import type { WebSession } from '../backend/web/session';
 import { runPageExitFlushes } from '../editor/pageExitFlush';
+import { LandingPage } from './landing/LandingPage';
 import './web.css';
 
 const MySharesDialog = lazy(() => import('./share/MySharesDialog').then((m) => ({ default: m.MySharesDialog })));
@@ -108,28 +107,12 @@ export function AuthGate({
 
   if (state.status === 'signed-out') {
     return (
-      <div className="web-auth-screen">
-        <div className="web-auth-card">
-          <BrandLogo logo={settingsStore.get().brandLogo} className="web-auth-logo" />
-          <Text as="p" size="3" color="gray" align="center">
-            Markdown notes that turn into flashcards and quizzes you actually review.
-          </Text>
-          <Button size="3" onClick={() => void signIn()} disabled={signingIn}>
-            {signingIn ? <Spinner /> : null}
-            Continue with Google
-          </Button>
-          {session.mode === 'demo' ? (
-            <Text as="p" size="1" color="gray" align="center">
-              Local demo: Firebase is not configured, so sign-in uses a demo account and notes stay in memory.
-            </Text>
-          ) : null}
-          {error ? (
-            <Callout.Root color="red" size="1" role="alert">
-              <Callout.Text>{error}</Callout.Text>
-            </Callout.Root>
-          ) : null}
-        </div>
-      </div>
+      <LandingPage
+        mode={session.mode}
+        signingIn={signingIn}
+        error={error}
+        onSignIn={() => void signIn()}
+      />
     );
   }
 
