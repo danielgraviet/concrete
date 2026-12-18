@@ -20,6 +20,7 @@ import { DaytonaKeyField } from './DaytonaKeyField';
 import { RubricDashboard } from './RubricDashboard';
 import type { GradeReport } from '../quiz/types';
 import { getBackend } from '../backend';
+import { MetricsPanel, useMetricsAccess } from './MetricsPanel';
 import { visibleSettingsSections, type SettingsSection } from './sections';
 import { WebAiSection } from './WebAiSection';
 
@@ -73,6 +74,7 @@ export function SettingsPanel({
   const [setupMessage, setSetupMessage] = useState<string | null>(null);
   const [section, setSection] = useState<SettingsSection>('appearance');
   const [rubricDashboard, setRubricDashboard] = useState(false);
+  const owner = useMetricsAccess();
   const capabilities = getBackend().capabilities;
   const isWeb = getBackend().target === 'web';
 
@@ -142,7 +144,7 @@ export function SettingsPanel({
           <Heading size="3">Settings</Heading>
         </div>
         <nav className="mv-settings-nav" role="tablist" aria-label="Settings sections" aria-orientation="vertical">
-          {visibleSettingsSections(capabilities).map(([id, label]) => (
+          {visibleSettingsSections(capabilities, owner).map(([id, label]) => (
             <button
               key={id}
               type="button"
@@ -163,7 +165,7 @@ export function SettingsPanel({
         </Button>
       </aside>
 
-      <main className={`mv-settings-content${section === 'activity' ? ' wide' : ''}`}>
+      <main className={`mv-settings-content${section === 'activity' || section === 'metrics' ? ' wide' : ''}`}>
       {rubricDashboard ? (
         <RubricDashboard
           style={settings.quiz.gradingStyle}
@@ -176,6 +178,7 @@ export function SettingsPanel({
         />
       ) : (
         <>
+      {section === 'metrics' && owner && <MetricsPanel />}
       {section === 'activity' ? (
         <Suspense fallback={<Text size="2" color="gray">Loading activity…</Text>}>
           <TelemetryView />

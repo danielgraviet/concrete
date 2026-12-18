@@ -1,5 +1,7 @@
 /** Worker bindings. Secrets and vars are documented in wrangler.toml and README.md. */
 export interface Env {
+  METRICS_OWNER_EMAIL_SHA256?: string;
+  METRICS_SERVICE_ACCOUNT?: string;
   DB: D1Database;
   /** R2 bucket for images/PDFs (`/v1/files`). Optional: file routes answer 503 without it. */
   FILES?: R2Bucket;

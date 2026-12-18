@@ -335,6 +335,16 @@ export class AiProxyClient {
     throw new AiProxyError('bad_response', res.status, { message: 'The AI stream ended unexpectedly.' });
   }
 
+  async canViewMetrics(signal: AbortSignal): Promise<boolean> {
+    const res = await this.request('/v1/metrics/access', { method: 'GET', signal });
+    return (await res.json()).allowed === true;
+  }
+
+  async getMetrics(signal: AbortSignal): Promise<UserMetrics> {
+    const res = await this.request('/v1/metrics', { method: 'GET', signal });
+    return res.json();
+  }
+
   async getQuota(opts: { signal?: AbortSignal } = {}): Promise<AiProxyQuota> {
     const res = await this.request('/v1/quota', { method: 'GET', signal: opts.signal });
     const quota = asQuota(await res.json().catch(() => null));
@@ -358,4 +368,21 @@ function resultFrom(body: Record<string, unknown>): AiProxyChatResult {
     ...(typeof body.finishReason === 'string' ? { finishReason: body.finishReason } : {}),
     ...(asQuota(body.quota) ? { quota: asQuota(body.quota) } : {}),
   };
+}
+
+export interface UserMetrics {
+  period: string;
+  registered: number | null;
+  users: Array<{
+    uid: string;
+    name?: string;
+    email?: string;
+    joined: number;
+    login: number;
+    historical: boolean;
+    requests: number;
+    lifetime: number;
+    cost: number;
+    bytes: number;
+  }>;
 }

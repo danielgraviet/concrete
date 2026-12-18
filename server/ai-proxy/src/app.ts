@@ -22,6 +22,8 @@ import { periodFor, resetsAtFor, UNLIMITED, type QuotaInfo, type QuotaStore } fr
 export const MAX_BODY_BYTES = 400 * 1024;
 
 export interface Deps {
+  ownerEmailHash?: string;
+  metrics?: (period: string) => Promise<unknown>;
   config: Config;
   verifyToken: TokenVerifier;
   quota: QuotaStore;
@@ -54,11 +56,13 @@ export async function handleRequest(req: Request, deps: Deps): Promise<Response>
 
     const fileMethods = filesRouteMethods(url.pathname);
     const route =
+      url.pathname === "/v1/metrics/access" ? "access" :
+      url.pathname === "/v1/metrics" ? "metrics" :
       url.pathname === "/v1/chat" ? "chat" : url.pathname === "/v1/quota" ? "quota" : fileMethods ? "files" : null;
     if (!route) return json(404, { error: "not_found" }, cors);
     if (
       (route === "chat" && req.method !== "POST") ||
-      (route === "quota" && req.method !== "GET") ||
+      ((route === "quota" || route === "metrics" || route === "access") && req.method !== "GET") ||
       (route === "files" && !fileMethods!.includes(req.method))
     ) {
       return json(405, { error: "method_not_allowed" }, cors);
@@ -67,11 +71,22 @@ export async function handleRequest(req: Request, deps: Deps): Promise<Response>
     const token = bearerToken(req);
     if (!token) return json(401, { error: "unauthorized" }, cors);
     let uid: string;
+    let verifiedEmail: string | undefined;
     try {
-      ({ uid } = await deps.verifyToken(token));
+      ({ uid, verifiedEmail } = await deps.verifyToken(token));
     } catch (err) {
       if (err instanceof AuthError) return json(401, { error: "unauthorized" }, cors);
       throw err;
+    }
+
+    if (route === "metrics" || route === "access") {
+      const headers = { ...cors, "Cache-Control": "private, no-store" };
+      const digest = verifiedEmail && await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifiedEmail));
+      const allowed = !!digest && Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2, "0")).join("") === deps.ownerEmailHash;
+      if (route === "access") return json(200, { allowed }, headers);
+      if (!allowed) return json(403, { error: "forbidden" }, headers);
+      if (!deps.metrics) return json(503, { error: "unavailable" }, headers);
+      return json(200, await deps.metrics(periodFor(deps.now?.() ?? new Date())), headers);
     }
 
     // File routes never touch the AI quota or burst limiter.

@@ -184,3 +184,21 @@ The hard spending limit is a **per-key credit limit on OpenRouter**, not this Wo
 - **Keep auto top-up OFF** on your OpenRouter account, so a runaway can never charge your card. The account balance is a second backstop: when it reaches $0, every key stops.
 
 The per-user quota (`QUOTA_MONTHLY`) only stops one user from draining the key's budget. Per-request cost depends on the model (prices are on each model's OpenRouter page); the curated models are all low-cost, and the 400 KB body cap (about 100K input tokens) plus the 8K output cap bound the worst case. Check `cost_usd` in D1 after a few days of real use, then raise or lower `QUOTA_MONTHLY` to match your budget and user count.
+
+## Owner metrics
+
+Web Settings checks `GET /v1/metrics/access` before showing User metrics.
+`GET /v1/metrics` independently checks the verified Firebase email against
+`METRICS_OWNER_EMAIL_SHA256` (lowercase, trimmed, SHA-256 hex). An unset hash
+disables access. The quota allowlist grants no metrics permissions.
+
+For the full directory, create a dedicated service account with only
+`firebaseauth.users.get` in the configured Firebase project. From
+`server/ai-proxy`, run `npx wrangler secret put METRICS_SERVICE_ACCOUNT`
+and supply its JSON key via stdin. Keep the key out of source control and
+the browser. Deploy the worker and web build. No new D1 migration is needed.
+
+Without directory access, the dashboard labels the fallback and shows only
+UIDs from D1 usage and storage records. Monthly counts and reported USD costs
+use UTC. All-time counts cover retained proxy history. Last sign-in comes
+from Firebase and does not measure time spent in the app.
