@@ -1429,6 +1429,9 @@ body{
 .mv-settings-sidebar .mv-settings-nav button:hover:not(.selected){background:color-mix(in srgb,var(--mv-text) 6%,transparent);color:var(--mv-text)}
 .mv-settings-sidebar .mv-settings-nav button.selected{background:var(--mv-surface-2)}
 .mv-settings-reset{align-self:flex-start}
+.mv-settings-legal{display:flex;flex-wrap:wrap;gap:4px 12px;padding:0 4px;font-size:11px;line-height:1.4}
+.mv-settings-legal a{color:var(--mv-muted);text-decoration:none}
+.mv-settings-legal a:hover{color:var(--mv-text);text-decoration:underline}
 .mv-settings-page>.mv-settings-content{grid-column:2;grid-row:1;min-height:0;overflow:auto;padding:32px 40px 48px}
 .mv-settings-content>.mv-settings-group{max-width:680px}
 .mv-rubric-dashboard{width:min(760px,100%);display:flex;flex-direction:column;gap:22px}

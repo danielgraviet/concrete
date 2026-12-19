@@ -123,6 +123,24 @@
   color: var(--cl-muted);
 }
 
+.cl-legal {
+  margin: -12px 0 0;
+  max-width: 34ch;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--cl-muted);
+}
+
+.cl-legal a {
+  color: inherit;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.cl-legal a:hover {
+  color: var(--cl-ink);
+}
+
 .cl-error {
   width: 100%;
   text-align: left;
