@@ -3,6 +3,7 @@ import { Callout, Spinner } from '@radix-ui/themes';
 import { BrandLogo } from '../../branding/BrandLogo';
 import { settingsStore } from '../../settings';
 import type { WebSessionMode } from '../../backend/web/session';
+import { LegalConsent } from '../legal';
 import './landing.css';
 
 function GoogleMark() {
@@ -86,6 +87,8 @@ export function LandingPage({
           {signingIn ? <Spinner size="1" /> : <GoogleMark />}
           <span>{signingIn ? 'Signing in…' : 'Continue with Google'}</span>
         </button>
+
+        <LegalConsent className="cl-legal" />
 
         {mode === 'demo' ? (
           <p className="cl-note">Demo mode — in-memory workspace.</p>

@@ -4,6 +4,7 @@ import type { CloudUser } from '../backend/cloud/AuthProvider';
 import type { WebSession } from '../backend/web/session';
 import { runPageExitFlushes } from '../editor/pageExitFlush';
 import { LandingPage } from './landing/LandingPage';
+import { PRIVACY_POLICY_URL, TERMS_OF_SERVICE_URL } from './legal';
 import './web.css';
 
 const MySharesDialog = lazy(() => import('./share/MySharesDialog').then((m) => ({ default: m.MySharesDialog })));
@@ -181,6 +182,17 @@ function AccountMenu({ user, session }: { user: CloudUser; session: WebSession }
             </DropdownMenu.Label>
           ) : null}
           <DropdownMenu.Item onSelect={() => setSharesOpen(true)}>My shares</DropdownMenu.Item>
+          <DropdownMenu.Separator />
+          <DropdownMenu.Item asChild>
+            <a href={TERMS_OF_SERVICE_URL} target="_blank" rel="noopener noreferrer">
+              Terms of Service
+            </a>
+          </DropdownMenu.Item>
+          <DropdownMenu.Item asChild>
+            <a href={PRIVACY_POLICY_URL} target="_blank" rel="noopener noreferrer">
+              Privacy Policy
+            </a>
+          </DropdownMenu.Item>
           <DropdownMenu.Separator />
           <DropdownMenu.Item onSelect={() => void signOut()}>Sign out</DropdownMenu.Item>
         </DropdownMenu.Content>
