@@ -11,6 +11,25 @@ export default mergeConfig(
   baseConfig,
   defineConfig({
     base: '/',
+    server: {
+      proxy: {
+        '/relay/static': {
+          target: 'https://us-assets.i.posthog.com',
+          changeOrigin: true,
+          rewrite: (path) => path.replace(/^\/relay/, ''),
+        },
+        '/relay/array': {
+          target: 'https://us-assets.i.posthog.com',
+          changeOrigin: true,
+          rewrite: (path) => path.replace(/^\/relay/, ''),
+        },
+        '/relay': {
+          target: 'https://us.i.posthog.com',
+          changeOrigin: true,
+          rewrite: (path) => path.replace(/^\/relay/, ''),
+        },
+      },
+    },
     define: {
       'import.meta.env.VITE_TARGET': JSON.stringify('web'),
     },
