@@ -5,8 +5,10 @@ import App from './App';
 import { PdfExportPage } from './export/PdfExportPage';
 import { AppTheme } from './AppTheme';
 import { installSystemClipboardSync } from './systemClipboardSync';
+import { initPostHog } from './posthog';
 import './styles.css';
 
+initPostHog();
 installSystemClipboardSync();
 
 const exportingPdf = new URLSearchParams(window.location.search).get('export') === 'pdf';

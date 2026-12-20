@@ -60,6 +60,7 @@
     "marked": "^18.0.13",
     "mermaid": "^11.17.2",
     "pdfjs-dist": "^6.4.299",
+    "posthog-js": "^1.467.2",
     "react": "19.3.0",
     "react-dom": "19.3.0",
     "react-markdown": "^10.1.0",

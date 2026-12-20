@@ -3,6 +3,7 @@ import { handleRequest } from "./app";
 import { createFirebaseVerifier } from "./auth";
 import { BurstLimiter } from "./burst";
 import { loadConfig, type Env } from "./config";
+import { getLlmAnalytics } from "./llm-analytics";
 import { D1QuotaStore } from "./quota";
 import { D1StorageStore } from "./storage";
 
@@ -27,6 +28,7 @@ export default {
       },
       ...(env.FILES ? { files: { bucket: env.FILES, storage: new D1StorageStore(env.DB) } } : {}),
       burst,
+      analytics: getLlmAnalytics(env),
       waitUntil: (p) => ctx.waitUntil(p),
       log: (entry) => console.log(JSON.stringify(entry)),
     });

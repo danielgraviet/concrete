@@ -46,3 +46,4 @@ firebase-debug.log
 
 # Local sample decks/docs for running tests against (not committed)
 docs/testing/
+.env.local

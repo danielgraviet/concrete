@@ -17,6 +17,9 @@ export interface Env {
   QUOTA_ALLOWLIST_UIDS?: string;
   MAX_FILE_MB?: string;
   STORAGE_QUOTA_MB?: string;
+  /** PostHog project token for AI Observability. Optional: analytics is skipped without it. */
+  POSTHOG_PROJECT_TOKEN?: string;
+  POSTHOG_HOST?: string;
 }
 
 export interface Config {

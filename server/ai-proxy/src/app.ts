@@ -16,6 +16,7 @@ import {
   type ChatMessage,
   type ChatRequest,
 } from "./messages";
+import type { LlmAnalytics } from "./llm-analytics";
 import { Completion, openStream, type OpenRouterBody, type OpenRouterChunk, type Upstream } from "./openrouter";
 import { periodFor, resetsAtFor, UNLIMITED, type QuotaInfo, type QuotaStore } from "./quota";
 
@@ -32,6 +33,8 @@ export interface Deps {
   /** R2 bucket + storage accounting for `/v1/files`; absent when the FILES binding is missing. */
   files?: FilesDeps;
   burst?: BurstLimiter;
+  /** PostHog AI Observability for the OpenRouter calls; absent when PostHog isn't configured. */
+  analytics?: LlmAnalytics | null;
   now?: () => Date;
   waitUntil?: (p: Promise<unknown>) => void;
   log?: (entry: Record<string, unknown>) => void;
@@ -180,6 +183,7 @@ async function handleChat(req: Request, deps: Deps, cors: Cors, caller: Caller):
     log({ level: "info", event: "client_model_substituted", uid: caller.uid, requested: parsed.model, using: model });
   }
   const upstreamBody = buildUpstreamBody(parsed, messages, model, config);
+  const traceId = crypto.randomUUID();
 
   // --- burst + quota (both before any model call) ---
   const release = deps.burst ? deps.burst.acquire(caller.uid) : () => {};
@@ -211,6 +215,50 @@ async function handleChat(req: Request, deps: Deps, cors: Cors, caller: Caller):
     };
 
     const completion = new Completion(model);
+    const startedAt = Date.now();
+    let firstTokenAt: number | undefined;
+    let generationRecorded = false;
+    /** Sends one `$ai_generation` for this request (once), without making the request wait on PostHog. */
+    const recordGeneration = (error?: string, httpStatus?: number) => {
+      const analytics = deps.analytics;
+      if (!analytics || generationRecorded) return;
+      generationRecorded = true;
+      const usage = (completion.usage ?? {}) as Record<string, unknown>;
+      const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : undefined);
+      const details = usage.prompt_tokens_details as Record<string, unknown> | undefined;
+      analytics.captureGeneration({
+        distinctId: caller.uid,
+        traceId,
+        ...(parsed.operation ? { operation: parsed.operation } : {}),
+        model: completion.model,
+        input: messages.map(({ role, content }) => ({ role, content })),
+        ...(completion.content ? { output: completion.content } : {}),
+        ...(num(usage.prompt_tokens) !== undefined ? { inputTokens: num(usage.prompt_tokens)! } : {}),
+        ...(num(usage.completion_tokens) !== undefined ? { outputTokens: num(usage.completion_tokens)! } : {}),
+        ...(num(details?.cached_tokens) ? { cacheReadTokens: num(details?.cached_tokens)! } : {}),
+        ...(completion.cost > 0 ? { costUsd: completion.cost } : {}),
+        latencySeconds: (Date.now() - startedAt) / 1000,
+        ...(parsed.stream === true && firstTokenAt !== undefined ? { timeToFirstTokenSeconds: (firstTokenAt - startedAt) / 1000 } : {}),
+        stream: parsed.stream === true,
+        temperature: upstreamBody.temperature,
+        maxTokens: upstreamBody.max_tokens,
+        stopReason: completion.finishReason,
+        ...(error ? { error } : {}),
+        ...(httpStatus !== undefined ? { httpStatus } : {}),
+      });
+      // PostHog Logs: a single metadata-only line per request (no prompts, completions or user ids).
+      const logAttrs = {
+        operation: parsed.operation ?? "chat",
+        model: completion.model,
+        stream: parsed.stream === true,
+        latency_ms: Date.now() - startedAt,
+        ...(httpStatus !== undefined ? { http_status: httpStatus } : {}),
+        ...(error ? { error_code: error } : {}),
+      };
+      if (error) analytics.log("warn", "ai-proxy chat request failed", logAttrs);
+      else analytics.log("info", "ai-proxy chat request completed", logAttrs);
+      deps.waitUntil?.(analytics.flush());
+    };
     let costRecorded = false;
     /** Adds whatever OpenRouter reported as spent (also after failures; billed tokens are billed). */
     const recordCost = async () => {
@@ -227,10 +275,12 @@ async function handleChat(req: Request, deps: Deps, cors: Cors, caller: Caller):
       await refund();
       await recordCost();
       const mapped = mapUpstreamError(err);
+      recordGeneration(mapped.code, mapped.status);
       log({ level: "warn", event: "upstream_error", uid: caller.uid, model, code: mapped.code, error: String(err) });
       return mapped;
     };
-    const logDone = () =>
+    const logDone = () => {
+      recordGeneration(undefined, 200);
       log({
         level: "info",
         event: "chat",
@@ -242,6 +292,7 @@ async function handleChat(req: Request, deps: Deps, cors: Cors, caller: Caller):
         usage: completion.usage,
         used: quota.used,
       });
+    };
     const doneBody = () => ({
       content: completion.content,
       model: completion.model,
@@ -260,6 +311,7 @@ async function handleChat(req: Request, deps: Deps, cors: Cors, caller: Caller):
       upstream = await openStream(deps.upstream, upstreamBody);
       first = await upstream.chunks.next();
       if (!first.done) firstDelta = completion.apply(first.value);
+      if (firstDelta) firstTokenAt = Date.now();
     } catch (err) {
       upstream?.abort();
       return errorJson(await failed(err), cors);
@@ -303,6 +355,7 @@ async function handleChat(req: Request, deps: Deps, cors: Cors, caller: Caller):
         if (!first.done && !clientGone) {
           for (let r = await chunks.next(); !r.done; r = await chunks.next()) {
             const text = completion.apply(r.value);
+            if (text && firstTokenAt === undefined) firstTokenAt = Date.now();
             if (text) await safeSend({ type: "delta", text });
             if (clientGone) {
               void chunks.return?.(undefined)?.catch(() => {});
@@ -322,6 +375,7 @@ async function handleChat(req: Request, deps: Deps, cors: Cors, caller: Caller):
         const mapped = await failed(err);
         await safeSend({ type: "error", code: mapped.code, message: mapped.message });
       } finally {
+        recordGeneration(undefined, 200); // no-op unless the client left before the stream finished
         await recordCost();
         release();
         try {

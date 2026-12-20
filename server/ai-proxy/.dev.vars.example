@@ -1,0 +1,7 @@
+# Copy to .dev.vars (gitignored) and fill in for `wrangler dev`.
+OPENROUTER_API_KEY=
+
+# Optional: PostHog AI Observability for the OpenRouter calls (analytics stays off when unset).
+# For a deployed worker set them as wrangler vars/secrets (`npx wrangler secret put POSTHOG_PROJECT_TOKEN`).
+POSTHOG_PROJECT_TOKEN=
+POSTHOG_HOST=

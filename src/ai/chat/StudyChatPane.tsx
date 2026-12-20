@@ -25,6 +25,7 @@ import { asBlockquote, chatHistory } from './history';
 import type { ChatSessionStore } from './sessionStore';
 import type { StudyChatMessage, StudyChatMode } from './threadStore';
 import { getBackend } from '../../backend';
+import posthog from '../../posthog';
 import type { VaultListResult } from '../../vault/types';
 
 export type ChatInsertTarget = 'cursor' | 'end';
@@ -350,6 +351,7 @@ export function StudyChatPane({
     async (raw: string) => {
       const prompt = raw.trim();
       if (!prompt || busy) return;
+      posthog.capture('ai_chat_message_sent', { mode: 'chat', has_note_context: Boolean(notePath), has_quote: Boolean(quote) });
       const path = notePath;
       const sessionId = sessions.ensureActive();
       const userMsg: StudyChatMessage = {
@@ -420,6 +422,7 @@ export function StudyChatPane({
     async (raw: string) => {
       const prompt = raw.trim();
       if (!prompt || busy) return;
+      posthog.capture('ai_chat_message_sent', { mode: 'agent', has_note_context: Boolean(notePath), has_quote: Boolean(quote) });
       const path = notePath;
       const useExcalidrawMcp = settingsStore.get().excalidrawMcpEnabled || /(?:^|\s)@excalidraw\b/i.test(prompt);
       const sessionId = sessions.ensureActive();
