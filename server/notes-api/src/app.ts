@@ -40,6 +40,7 @@ export interface Deps {
   tokenStore?: TokenStore;
   /** Optional OAuth store for `/oauth/*`. */
   oauthStore?: OAuthStore;
+  supportsConsent?: (url: URL) => Promise<boolean>;
   burst?: BurstLimiter;
   /** Optional PostHog MCP analytics client for `/mcp` tool calls. */
   mcpAnalytics?: McpAnalyticsClient | null;
@@ -110,7 +111,7 @@ export async function handleRequest(req: Request, deps: Deps): Promise<Response>
           ok: true,
           vault,
           service: "concrete-notes-api",
-          version: "0.2.0",
+          version: "0.3.0",
           subsystems: {
             firestore: vault,
             tokens: Boolean(deps.tokenStore),
@@ -138,6 +139,7 @@ export async function handleRequest(req: Request, deps: Deps): Promise<Response>
       }
       const oauthRes = await handleOAuthRoute(req, url, {
         store: deps.oauthStore,
+        supportsConsent: deps.supportsConsent,
         verifyFirebase: deps.verifyFirebase ?? deps.verifyToken,
         issuer,
         appUrl: config.appUrl ?? DEFAULT_APP_URL,

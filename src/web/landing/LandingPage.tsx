@@ -1,9 +1,9 @@
-import { useRef } from 'react';
+import { useState } from 'react';
 import { Callout, Spinner } from '@radix-ui/themes';
 import { BrandLogo } from '../../branding/BrandLogo';
 import { settingsStore } from '../../settings';
 import type { WebSessionMode } from '../../backend/web/session';
-import { LandingSandbox } from './LandingSandbox';
+import { LegalConsent } from '../legal';
 import './landing.css';
 
 function GoogleMark() {
@@ -29,6 +29,12 @@ function GoogleMark() {
   );
 }
 
+const PREVIEW_CARDS = [
+  { before: 'The ', blank: 'posterior', after: ' is proportional to likelihood × prior.' },
+  { before: 'Readers never block writers under ', blank: 'snapshot isolation', after: '.' },
+  { before: 'Dijkstra needs ', blank: 'non-negative', after: ' edge weights.' },
+];
+
 export function LandingPage({
   mode,
   signingIn,
@@ -40,117 +46,69 @@ export function LandingPage({
   error: string | null;
   onSignIn: () => void;
 }) {
-  const editorRef = useRef<HTMLTextAreaElement | null>(null);
   const logo = settingsStore.get().brandLogo;
+  const [index, setIndex] = useState(0);
+  const [revealed, setRevealed] = useState(false);
 
-  const focusPlayground = () => {
-    editorRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-    setTimeout(() => editorRef.current?.focus(), 250);
+  const card = PREVIEW_CARDS[index];
+
+  const handleCardClick = () => {
+    if (!revealed) {
+      setRevealed(true);
+    } else {
+      setRevealed(false);
+      setIndex((i) => (i + 1) % PREVIEW_CARDS.length);
+    }
   };
 
   return (
-    <div className="cl-page">
-      <div className="cl-inner">
-        <header className="cl-nav">
-          <a className="cl-wordmark" href="/">
-            <BrandLogo logo={logo} className="cl-logo" />
-            <span>Concrete</span>
-          </a>
-          <nav className="cl-nav-links" aria-label="Primary">
-            <a href="/health">Status</a>
-            <a href="https://github.com/danielgraviet/concrete/releases/latest" target="_blank" rel="noreferrer">
-              Desktop app
-            </a>
-            <button type="button" className="cl-nav-cta" onClick={onSignIn} disabled={signingIn}>
-              Sign in
-            </button>
-          </nav>
-        </header>
+    <div className="cl-screen">
+      <main className="cl-center">
+        <BrandLogo logo={logo} className="cl-logo" />
 
-        <main>
-          <section className="cl-hero">
-            <div className="cl-hero-copy">
-              <div className="cl-eyebrow">MARKDOWN · FSRS · QUIZZES · MCP</div>
-              <h1 className="cl-headline">
-                <span>Notes that</span>
-                <span>test you</span>
-                <span className="accent">back.</span>
-              </h1>
-              <p className="cl-lede">
-                Write plain Markdown with inline flashcards, linked concepts, and quizzes. Review on web or phone with spaced repetition — and connect your vault to ChatGPT, Claude, or Codex.
-              </p>
+        <h1 className="cl-title">Notes that stick.</h1>
 
-              <div className="cl-cta-group">
-                <button type="button" className="cl-google-btn" onClick={onSignIn} disabled={signingIn}>
-                  {signingIn ? <Spinner size="1" /> : <GoogleMark />}
-                  <span>{signingIn ? 'Signing in…' : 'Continue with Google'}</span>
-                  <span className="cl-arrow" aria-hidden="true">→</span>
-                </button>
-                <button type="button" className="cl-text-action" onClick={focusPlayground}>
-                  Try the live parser
-                </button>
-              </div>
+        <button
+          type="button"
+          className="cl-peek-card"
+          onClick={handleCardClick}
+          aria-label={revealed ? 'Next example card' : 'Reveal answer'}
+        >
+          <span className="cl-peek-text">
+            {card.before}
+            <span className={revealed ? 'cl-blank open' : 'cl-blank'}>
+              {revealed ? card.blank : '······'}
+            </span>
+            {card.after}
+          </span>
+        </button>
 
-              <div className="cl-micro">
-                Syncs across web &amp; mobile · Plain .md files you own · Free to start
-              </div>
+        <button type="button" className="cl-google-btn" onClick={onSignIn} disabled={signingIn}>
+          {signingIn ? <Spinner size="1" /> : <GoogleMark />}
+          <span>{signingIn ? 'Signing in…' : 'Continue with Google'}</span>
+        </button>
 
-              {mode === 'demo' ? (
-                <div className="cl-demo-note">
-                  Local demo mode: Firebase is not configured, so signing in opens an in-memory workspace.
-                </div>
-              ) : null}
+        <LegalConsent className="cl-legal" />
 
-              {error ? (
-                <div className="cl-error">
-                  <Callout.Root color="red" size="1" role="alert">
-                    <Callout.Text>{error}</Callout.Text>
-                  </Callout.Root>
-                </div>
-              ) : null}
-            </div>
+        {mode === 'demo' ? (
+          <p className="cl-note">Demo mode — in-memory workspace.</p>
+        ) : null}
 
-            <LandingSandbox editorRef={editorRef} />
-          </section>
-
-          <section className="cl-pillars" aria-label="How Concrete works">
-            <article className="cl-pillar">
-              <span className="cl-pillar-num">01</span>
-              <h2>Plain Markdown, zero lock-in</h2>
-              <p>
-                Inline <code>Q :: A</code> cards, <code>{'{{cloze}}'}</code> blanks, and <code>[[wikilinks]]</code> live directly inside regular <code>.md</code> notes. Import Obsidian or Notion vaults anytime.
-              </p>
-            </article>
-            <article className="cl-pillar">
-              <span className="cl-pillar-num">02</span>
-              <h2>Spaced repetition that sticks</h2>
-              <p>
-                FSRS scheduling adapts intervals to your actual recall on desktop, web, and phone — paired with grounded quizzes, streaks, and missed-question enrollment.
-              </p>
-            </article>
-            <article className="cl-pillar">
-              <span className="cl-pillar-num">03</span>
-              <h2>Built for any AI agent</h2>
-              <p>
-                Spot broken links, fragile cards, and unverified notes automatically. Expose your learning brief and signal log via Remote MCP, OpenAPI, or CLI.
-              </p>
-            </article>
-          </section>
-        </main>
-
-        <footer className="cl-footer">
-          <span>Concrete — Markdown notes and study</span>
-          <div className="cl-footer-links">
-            <a href="/health">System status</a>
-            <a href="https://github.com/danielgraviet/concrete" target="_blank" rel="noreferrer">
-              GitHub
-            </a>
-            <a href="https://github.com/danielgraviet/concrete/releases/latest" target="_blank" rel="noreferrer">
-              Download desktop
-            </a>
+        {error ? (
+          <div className="cl-error">
+            <Callout.Root color="red" size="1" role="alert">
+              <Callout.Text>{error}</Callout.Text>
+            </Callout.Root>
           </div>
-        </footer>
-      </div>
+        ) : null}
+      </main>
+
+      <footer className="cl-links">
+        <a href="/health">Status</a>
+        <a href="https://github.com/danielgraviet/concrete/releases/latest" target="_blank" rel="noreferrer">
+          Desktop
+        </a>
+      </footer>
     </div>
   );
 }

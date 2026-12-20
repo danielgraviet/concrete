@@ -12,7 +12,7 @@ export function buildOpenApiSpec(serverUrl: string) {
     openapi: "3.1.0",
     info: {
       title: "Concrete Notes & Learning API",
-      version: "0.2.0",
+      version: "0.3.0",
       description:
         "Vendor-neutral HTTP API for reading Concrete notes, analyzing knowledge gaps, receiving cross-agent learning signals, and serving a compact learning brief to any LLM or agent.",
     },

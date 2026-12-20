@@ -195,7 +195,7 @@ export async function runHealthChecks(opts: RunHealthChecksOptions): Promise<Hea
             group: 'Notes & Learning API',
             status: !ok ? 'down' : vault ? 'operational' : 'degraded',
             latencyMs: null,
-            detail: !ok ? 'API unreachable' : vault ? 'Connected' : 'Service account missing (503 on /v1/*)',
+            detail: !ok ? 'API unreachable' : vault ? 'Credentials configured · reads untested' : 'Service account missing (503 on /v1/*)',
           },
           {
             id: 'notes-mcp',
@@ -206,7 +206,7 @@ export async function runHealthChecks(opts: RunHealthChecksOptions): Promise<Hea
             detail: !ok
               ? 'API unreachable'
               : vault
-                ? 'Streamable HTTP ready (brief, gaps, signals, notes)'
+                ? 'Configured · run the signed-in check to test tools'
                 : 'Waiting for vault credentials',
             url: `${notesApiUrl}/mcp`,
           },

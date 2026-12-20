@@ -97,12 +97,12 @@ export function makeFakeFirestore() {
     const structured = (body.structuredQuery ?? {}) as {
       from?: Array<{ collectionId?: string }>;
       where?: Record<string, unknown>;
-      limit?: { limit?: number };
+      limit?: number;
     };
     const collectionId = structured.from?.[0]?.collectionId ?? "";
     const collection = parentRel ? `${parentRel}/${collectionId}` : collectionId;
     const filters = unwrapFilters(structured.where);
-    const limit = structured.limit?.limit;
+    const limit = structured.limit;
     const out: Array<{ name: string; fields: Record<string, Record<string, unknown>> }> = [];
     for (const key of collectionDocs(collection)) {
       const doc = docs.get(key)!;
@@ -155,9 +155,18 @@ export function makeFakeFirestore() {
       return ok({ writeResults: writes.map(() => ({ updateTime: "now" })) });
     }
 
-    if (url === `${BASE}:runQuery`) {
+    if (url === `${BASE}:batchGet`) {
+      const { documents } = JSON.parse(String(init?.body)) as { documents: string[] };
+      return ok(documents.reverse().map(name => {
+        const path = name.slice(DOC_PREFIX.length + 1);
+        const doc = docs.get(path);
+        return doc ? { found: { ...encodeDoc(path, doc), name } } : { missing: name };
+      }));
+    }
+
+    if (url.endsWith(":runQuery")) {
       const body = (init?.body ? JSON.parse(String(init.body)) : {}) as Record<string, unknown>;
-      const parentRel = String(body.parent ?? "").slice(DOC_PREFIX.length + 1);
+      const parentRel = relFromUrl(url.slice(0, -":runQuery".length));
       return ok(matchQuery(parentRel, body).map((document) => ({ document })));
     }
 

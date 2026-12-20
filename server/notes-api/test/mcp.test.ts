@@ -147,3 +147,35 @@ describe("Remote MCP server (/mcp)", () => {
     expect(batchJson[1].error?.code).toBe(-32601);
   });
 });
+
+describe("agent discovery and recovery", () => {
+  it("limits discovery to the caller and rejects an invalid category before scanning", async () => {
+    const { mcp } = makeMcpHarness();
+    const res = await mcp([
+      { jsonrpc: "2.0", id: 1, method: "initialize" },
+      { jsonrpc: "2.0", id: 2, method: "tools/list" },
+      { jsonrpc: "2.0", id: 3, method: "tools/call", params: { name: "find_knowledge_gaps", arguments: { category: "frontiers" } } },
+    ], "readonly");
+    const [init, list, gaps] = await res.json<Array<{ result: { instructions: string; tools: { name: string }[]; isError: boolean; content: { text: string }[] } }>>();
+    expect(init.result.instructions).not.toContain("log_learning_signal");
+    expect(list.result.tools.map(t => t.name)).toContain("read_note");
+    expect(list.result.tools.map(t => t.name)).not.toContain("write_note");
+    expect(list.result.tools.map(t => t.name)).not.toContain("log_learning_signal");
+    expect(gaps.result.isError).toBe(true);
+    expect(gaps.result.content[0].text).toContain("revisit, bridge, verify, frontier");
+  });
+
+  it("supports a compact fallback, pagination and path plus body search", async () => {
+    const { repo, mcp } = makeMcpHarness();
+    await repo.createNote("Database/MVCC.md", "Database\nSnapshot isolation");
+    await repo.createNote("Database/WAL.md", "Log");
+    const call = async (name: string, args: object) => {
+      const response = await mcp({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } });
+      return (await response.json<{ result: { structuredContent: unknown } }>()).result.structuredContent;
+    };
+    expect(await call("get_vault_overview", { summary: true })).not.toHaveProperty("notes");
+    expect(await call("get_vault_overview", { limit: 1 })).toMatchObject({ nextOffset: 1 });
+    expect(await call("get_vault_overview", { limit: 1, offset: 1 })).toMatchObject({ nextOffset: null, notes: [{ path: "Database/WAL.md" }] });
+    expect(await call("search_notes", { query: "database isolation" })).toMatchObject({ hits: [{ line: 1, snippet: "Snapshot isolation" }] });
+  });
+});

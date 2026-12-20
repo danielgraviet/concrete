@@ -9,6 +9,9 @@
  *   3. File: ~/.config/concrete/config.json
  */
 
+import { createHash, randomBytes } from "node:crypto";
+import { createServer } from "node:http";
+import { once } from "node:events";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -58,6 +61,7 @@ function usage() {
   console.log(`Usage: concrete <command> [args] [flags]
 
 Commands:
+  login --url <url> [--scopes read,signals,write]  (default read, one hour)
   config set --url <url> --token <token>
   health
   brief [--refresh] [--markdown] [--limit <n>]
@@ -83,9 +87,9 @@ Global flags:
 function getConn(flags) {
   const file = readConfigFile();
   const baseUrl = String(flags.url || process.env.CONCRETE_API_URL || file.url || "").replace(/\/+$/, "");
-  const token = String(flags.token || process.env.CONCRETE_TOKEN || file.token || "");
+  const token = String(flags.token || process.env.CONCRETE_TOKEN || (file.url === baseUrl && file.token) || "");
   if (!baseUrl) {
-    throw new Error("Missing API URL. Set CONCRETE_API_URL or run: concrete config set --url <url> --token <token>");
+    throw new Error("Missing API URL. Set CONCRETE_API_URL or run concrete login --url <url>");
   }
   return { baseUrl, token };
 }
@@ -99,6 +103,7 @@ async function api(conn, method, route, opts = {}) {
     headers["content-type"] = "application/json";
   }
   const res = await fetch(`${conn.baseUrl}${route}`, {
+    redirect: "error",
     method,
     headers,
     body: opts.body === undefined ? undefined : JSON.stringify(opts.body),
@@ -112,6 +117,7 @@ async function api(conn, method, route, opts = {}) {
       data = text;
     }
   }
+  if (res.status === 401) throw new Error("HTTP 401: Sign in again with concrete login, or check CONCRETE_TOKEN.");
   if (!res.ok) {
     const detail = data && typeof data === "object" ? (data.message || data.detail || data.error || text) : text;
     throw new Error(`HTTP ${res.status}: ${detail}`);
@@ -137,6 +143,69 @@ function print(value, forceJson) {
   }
 }
 
+/** Public OAuth client with an ephemeral loopback callback. No refresh token on disk. */
+async function login(conn, scopes) {
+  const base = new URL(conn.baseUrl);
+  if (base.origin !== conn.baseUrl || (base.protocol !== "https:" &&
+      !(base.protocol === "http:" && ["localhost", "127.0.0.1"].includes(base.hostname)))) {
+    throw new Error("Use an HTTPS server origin or a local development URL.");
+  }
+  const requested = scopes.split(/[ ,]+/).filter(Boolean);
+  if (!requested.length || requested.some(s => !["read", "write", "signals"].includes(s))) {
+    throw new Error("Choose scopes from read, write, signals.");
+  }
+  const verifier = randomBytes(48).toString("base64url");
+  const state = randomBytes(24).toString("base64url");
+  const server = createServer();
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  const host = `127.0.0.1:${server.address().port}`;
+  const redirect_uri = `http://${host}/callback`;
+  let timer;
+  try {
+    const { client_id } = await api(conn, "POST", "/oauth/register", {
+      auth: false, body: { client_name: "Concrete CLI", redirect_uris: [redirect_uri] },
+    });
+    const params = new URLSearchParams({
+      response_type: "code", client_id, redirect_uri, state, scope: requested.join(" "),
+      code_challenge_method: "S256", code_challenge: createHash("sha256").update(verifier).digest("base64url"),
+    });
+    const code = await new Promise((resolve, reject) => {
+      timer = setTimeout(() => reject(new Error("Login timed out. Run concrete login again.")), 180000);
+      server.on("request", (req, res) => {
+        res.setHeader("cache-control", "no-store");
+        res.setHeader("content-type", "text/plain");
+        let callback;
+        try { callback = new URL(req.url, redirect_uri); }
+        catch { res.writeHead(400).end("Invalid callback."); return; }
+        if (req.method !== "GET" || req.headers.host !== host || callback.origin !== `http://${host}` ||
+            callback.pathname !== "/callback" || callback.searchParams.get("state") !== state) {
+          res.writeHead(400).end("Invalid callback.");
+          return;
+        }
+        const result = callback.searchParams.get("code");
+        if (!result || callback.searchParams.has("error")) {
+          res.end("Connection cancelled.");
+          reject(new Error("Access denied."));
+          return;
+        }
+        res.end("Return to the terminal to confirm login. You can close this tab.");
+        resolve(result);
+      });
+      console.error(`Open this URL in your browser to authorize Concrete CLI:\n${base.origin}/oauth/authorize?${params}`);
+    });
+    const grant = await api(conn, "POST", "/oauth/token", {
+      auth: false, body: { grant_type: "authorization_code", client_id, code, redirect_uri, code_verifier: verifier },
+    });
+    if (!grant.access_token) throw new Error("No access token returned.");
+    writeConfigFile({ url: base.origin, token: grant.access_token });
+    print({ ok: true, scopes: grant.scope, expiresInSeconds: grant.expires_in }, true);
+  } finally {
+    clearTimeout(timer);
+    server.close();
+  }
+}
+
 async function main() {
   const { positionals, flags } = parseArgs(process.argv.slice(2));
   const [cmd, sub, arg] = positionals;
@@ -151,7 +220,7 @@ async function main() {
     const existing = readConfigFile();
     const next = {
       url: flags.url ? String(flags.url).replace(/\/+$/, "") : existing.url,
-      token: flags.token ? String(flags.token) : existing.token,
+      token: flags.token ? String(flags.token) : flags.url && flags.url !== existing.url ? undefined : existing.token,
     };
     writeConfigFile(next);
     print({ ok: true, configPath: CONFIG_PATH, url: next.url, hasToken: Boolean(next.token) }, true);
@@ -161,6 +230,7 @@ async function main() {
   const conn = getConn(flags);
 
   switch (cmd) {
+    case "login": return login(conn, String(flags.scopes ?? "read"));
     case "health": {
       print(await api(conn, "GET", "/health", { auth: false }), true);
       return;

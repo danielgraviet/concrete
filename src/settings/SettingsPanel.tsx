@@ -23,6 +23,7 @@ import { getBackend } from '../backend';
 import { MetricsPanel, useMetricsAccess } from './MetricsPanel';
 import { visibleSettingsSections, type SettingsSection } from './sections';
 import { WebAiSection } from './WebAiSection';
+import { PRIVACY_POLICY_URL, TERMS_OF_SERVICE_URL } from '../web/legal';
 
 // Charts load only when the AI Activity tab is opened.
 const TelemetryView = lazy(() =>
@@ -163,6 +164,16 @@ export function SettingsPanel({
         <Button variant="soft" color="gray" size="1" className="mv-settings-reset" onClick={() => store.reset()}>
           Reset all settings
         </Button>
+        {isWeb ? (
+          <div className="mv-settings-legal">
+            <a href={TERMS_OF_SERVICE_URL} target="_blank" rel="noopener noreferrer">
+              Terms of Service
+            </a>
+            <a href={PRIVACY_POLICY_URL} target="_blank" rel="noopener noreferrer">
+              Privacy Policy
+            </a>
+          </div>
+        ) : null}
       </aside>
 
       <main className={`mv-settings-content${section === 'activity' || section === 'metrics' ? ' wide' : ''}`}>
