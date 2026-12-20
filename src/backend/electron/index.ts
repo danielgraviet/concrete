@@ -1,4 +1,5 @@
 import type { Backend, BackendCapabilities } from '../types';
+import { withLlmCapture } from '../../ai/llmCapture';
 
 /**
  * The ONLY module in `src/` allowed to touch the Electron preload globals
@@ -52,7 +53,7 @@ export function createElectronBackend(): Backend {
       return bridges()?.vault;
     },
     get ai() {
-      return bridges()?.ai;
+      return withLlmCapture(bridges()?.ai);
     },
     get sandbox() {
       return bridges()?.sandbox;

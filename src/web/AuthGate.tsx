@@ -1,9 +1,10 @@
-import { lazy, Suspense, useEffect, useState, type ReactNode } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Avatar, DropdownMenu, Flex, Spinner, Text } from '@radix-ui/themes';
 import type { CloudUser } from '../backend/cloud/AuthProvider';
 import type { WebSession } from '../backend/web/session';
 import { runPageExitFlushes } from '../editor/pageExitFlush';
 import { LandingPage } from './landing/LandingPage';
+import posthog from '../posthog';
 import './web.css';
 
 const MySharesDialog = lazy(() => import('./share/MySharesDialog').then((m) => ({ default: m.MySharesDialog })));
@@ -47,10 +48,30 @@ export function AuthGate({
   const [saveError, setSaveError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
+  // The uid last passed to PostHog, so reset() only runs on a real sign-out or
+  // account switch, never on an initially anonymous page load.
+  const identifiedUid = useRef<string | null>(null);
+
   useEffect(
     () =>
       session.auth.onChange((user) => {
         session.attachUser(user);
+        if (posthog.__loaded) {
+          if (user) {
+            if (identifiedUid.current && identifiedUid.current !== user.uid) posthog.reset();
+            // Firebase uid is the stable distinct id; email/name are person properties.
+            if (identifiedUid.current !== user.uid) {
+              posthog.identify(user.uid, {
+                ...(user.email ? { email: user.email } : {}),
+                ...(user.displayName ? { name: user.displayName } : {}),
+              });
+            }
+            identifiedUid.current = user.uid;
+          } else if (identifiedUid.current) {
+            posthog.reset();
+            identifiedUid.current = null;
+          }
+        }
         setState(user ? { status: 'signed-in', user } : { status: 'signed-out' });
       }),
     [session],

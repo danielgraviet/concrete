@@ -3,6 +3,11 @@
 #   node -e "console.log(JSON.stringify(require('/path/to/service-account.json')))"
 FIREBASE_SERVICE_ACCOUNT={"type":"service_account","project_id":"concrete-e17d0","private_key_id":"...","private_key":"-----BEGIN PRIVATE KEY-----\n...\n-----END PRIVATE KEY-----\n","client_email":"...@concrete-e17d0.iam.gserviceaccount.com","client_id":"..."}
 
+# Optional: PostHog MCP analytics for POST /mcp tool calls (analytics stays off when unset).
+# For a deployed worker set them as wrangler vars/secrets (`npx wrangler secret put POSTHOG_PROJECT_TOKEN`).
+POSTHOG_PROJECT_TOKEN=
+POSTHOG_HOST=
+
 # Optional: run against the local Firestore emulator instead of production.
 # Firebase emulators ignore auth, so the service account is not needed then.
 # Start it with: npx firebase emulators:start --only firestore

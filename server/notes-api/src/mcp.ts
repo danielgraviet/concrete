@@ -14,6 +14,10 @@ import { countDue, MANIFEST_FILE, parseManifest, shardCount, shardFile, summariz
 import { findKnowledgeGaps, getLearningBrief, renderBriefMarkdown, type GapCategory } from "./learning";
 import { appendSignal, listSignals, SIGNAL_KINDS } from "./signals";
 import type { Cors } from "./http";
+import type { PostHogMCP } from "@posthog/mcp";
+
+/** PostHog MCP analytics client; optional so the server runs unchanged without one. */
+export type McpAnalyticsClient = PostHogMCP;
 
 const SUPPORTED_PROTOCOL_VERSIONS = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"] as const;
 const DEFAULT_PROTOCOL_VERSION = "2025-03-26";
@@ -39,6 +43,13 @@ export interface McpCaller {
   repo: NotesRepo;
   cors: Cors;
   now: () => number;
+  analytics?: McpAnalyticsClient | null;
+}
+
+/** Per-request transport details used only for analytics. */
+interface RequestMeta {
+  sessionId?: string;
+  protocolVersion?: string;
 }
 
 interface ToolDef {
@@ -219,6 +230,12 @@ export async function handleMcpRequest(req: Request, caller: McpCaller): Promise
     return new Response(JSON.stringify({ error: "method_not_allowed" }), { status: 405, headers });
   }
 
+  const sessionHeader = req.headers.get("mcp-session-id");
+  const meta: RequestMeta = {
+    ...(sessionHeader && sessionHeader.length <= 128 ? { sessionId: sessionHeader } : {}),
+    ...(req.headers.get("mcp-protocol-version") ? { protocolVersion: req.headers.get("mcp-protocol-version") as string } : {}),
+  };
+
   let parsed: unknown;
   try {
     parsed = JSON.parse(await req.text());
@@ -235,19 +252,19 @@ export async function handleMcpRequest(req: Request, caller: McpCaller): Promise
     }
     const responses: JsonRpcResponse[] = [];
     for (const item of parsed) {
-      const res = await dispatchOne(item, caller);
+      const res = await dispatchOne(item, caller, meta);
       if (res) responses.push(res);
     }
     if (responses.length === 0) return new Response(null, { status: 202, headers: caller.cors });
     return new Response(JSON.stringify(responses), { status: 200, headers });
   }
 
-  const single = await dispatchOne(parsed, caller);
+  const single = await dispatchOne(parsed, caller, meta);
   if (!single) return new Response(null, { status: 202, headers: caller.cors });
   return new Response(JSON.stringify(single), { status: 200, headers });
 }
 
-async function dispatchOne(raw: unknown, caller: McpCaller): Promise<JsonRpcResponse | null> {
+async function dispatchOne(raw: unknown, caller: McpCaller, meta: RequestMeta = {}): Promise<JsonRpcResponse | null> {
   if (!raw || typeof raw !== "object" || (raw as { jsonrpc?: unknown }).jsonrpc !== "2.0" || typeof (raw as { method?: unknown }).method !== "string") {
     return rpcError(null, -32600, "Invalid Request");
   }
@@ -265,6 +282,16 @@ async function dispatchOne(raw: unknown, caller: McpCaller): Promise<JsonRpcResp
         const protocolVersion = (SUPPORTED_PROTOCOL_VERSIONS as readonly string[]).includes(requested)
           ? requested
           : DEFAULT_PROTOCOL_VERSION;
+        // $mcp_initialize only exists on the 2025-11-25 handshake.
+        if (protocolVersion === "2025-11-25") {
+          const clientInfo = msg.params?.clientInfo as { name?: unknown; version?: unknown } | undefined;
+          caller.analytics?.captureInitialize({
+            clientName: typeof clientInfo?.name === "string" ? clientInfo.name : undefined,
+            clientVersion: typeof clientInfo?.version === "string" ? clientInfo.version : undefined,
+            protocolVersion,
+            distinctId: caller.uid,
+          });
+        }
         return {
           jsonrpc: "2.0",
           id,
@@ -282,20 +309,79 @@ async function dispatchOne(raw: unknown, caller: McpCaller): Promise<JsonRpcResp
       }
       case "ping":
         return { jsonrpc: "2.0", id, result: {} };
-      case "tools/list":
+      case "tools/list": {
+        const listed = TOOLS.map(({ name, description, inputSchema }) => ({ name, description, inputSchema }));
+        const advertised = caller.analytics ? caller.analytics.prepareToolList(listed) : listed;
+        caller.analytics?.captureToolsList({
+          toolNames: listed.map((t) => t.name),
+          distinctId: caller.uid,
+          sessionId: meta.sessionId,
+          protocolVersion: meta.protocolVersion,
+        });
         return {
           jsonrpc: "2.0",
           id,
           result: {
-            tools: TOOLS.map(({ name, description, inputSchema }) => ({ name, description, inputSchema })),
+            tools: advertised,
           },
         };
+      }
       case "tools/call": {
         const name = typeof msg.params?.name === "string" ? msg.params.name : "";
         const args = (msg.params?.arguments && typeof msg.params.arguments === "object"
           ? msg.params.arguments
           : {}) as Record<string, unknown>;
-        const result = await callTool(name, args, caller);
+        const analytics = caller.analytics;
+        const def = TOOLS.find((t) => t.name === name);
+        const prepared = analytics
+          ? analytics.prepareToolCall(name, args, {
+              originalTool: def ? { inputSchema: def.inputSchema } : undefined,
+              sessionId: meta.sessionId,
+            })
+          : null;
+        const started = Date.now();
+        let result: Awaited<ReturnType<typeof callTool>>;
+        try {
+          // Dispatch the prepared arguments (PostHog's added context/llm_model/conversation_id removed).
+          result = await callTool(name, prepared?.args ?? args, caller);
+        } catch (err) {
+          if (analytics && prepared) {
+            analytics.captureToolCall({
+              toolName: name,
+              intent: prepared.intent,
+              intentSource: prepared.intentSource,
+              llmModel: prepared.llmModel,
+              llmModelSource: prepared.llmModelSource,
+              parameters: prepared.args,
+              durationMs: Date.now() - started,
+              isError: true,
+              errorType: "exception",
+              sessionId: meta.sessionId,
+              distinctId: caller.uid,
+              protocolVersion: meta.protocolVersion,
+            });
+          }
+          throw err;
+        }
+        if (analytics && prepared) {
+          const final = analytics.prepareToolResult(result, prepared);
+          analytics.captureToolCall({
+            toolName: name,
+            intent: prepared.intent,
+            intentSource: prepared.intentSource,
+            llmModel: prepared.llmModel,
+            llmModelSource: prepared.llmModelSource,
+            parameters: prepared.args,
+            response: final.result,
+            durationMs: Date.now() - started,
+            isError: result.isError === true,
+            sessionId: final.sessionId,
+            conversationId: final.conversationId,
+            distinctId: caller.uid,
+            protocolVersion: meta.protocolVersion,
+          });
+          result = final.result as typeof result;
+        }
         return isNotification ? null : { jsonrpc: "2.0", id, result };
       }
       case "resources/list":

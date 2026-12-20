@@ -6,6 +6,7 @@ import { collectShare, targetTitle } from './collect';
 import { shareUrl } from './route';
 import type { ShareController } from './shareController';
 import type { ShareTarget } from './types';
+import posthog from '../../posthog';
 import './share.css';
 
 const KIND_LABEL: Record<ShareTarget['kind'], string> = {
@@ -57,6 +58,7 @@ function ShareDialogBody({ target, onClose }: { target: ShareTarget; onClose: ()
       await account.flush();
       const input = await collectShare(account.repo, account.user.uid, target);
       const { shareId } = await account.repo.createShare(account.user.uid, input);
+      posthog.capture('share_link_created', { target_kind: target.kind });
       setState({ status: 'done', url: shareUrl(window.location.origin, shareId) });
     } catch (error) {
       setState({ status: 'error', message: shareErrorMessage(error) });

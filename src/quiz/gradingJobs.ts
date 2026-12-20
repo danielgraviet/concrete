@@ -2,6 +2,7 @@ import type { AiClient } from '../ai/AiClient';
 import { buildQuizAttempt, type QuizHistoryStore } from './history';
 import type { GradeReport, QuizDocument, QuizResponse } from './types';
 import { gradeQuizOffline } from './offlineGrading';
+import posthog from '../posthog';
 
 /**
  * Grading runs here, outside the quiz view, so it keeps going (and gets saved)
@@ -83,6 +84,13 @@ class QuizGradingJobs {
           quiz, report, path, startedAt, Date.now(), sessionSeed, responses,
           hasDeferred ? { quiz, responses } : undefined,
         ));
+        posthog.capture('quiz_graded', {
+          score_percent: report.percent,
+          question_count: quiz.questions.length,
+          offline_grading: offlineMode,
+          deferred_ai_grade: hasDeferred,
+          duration_ms: Date.now() - startedAt,
+        });
         this.finish(path, sessionSeed, { status: 'graded', report });
       } catch (err) {
         this.finish(path, sessionSeed, { status: 'error', error: err instanceof Error ? err.message : 'Grading failed' });

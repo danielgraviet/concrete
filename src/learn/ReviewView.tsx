@@ -13,6 +13,7 @@ import { formatInterval, type Scheduler } from './scheduler';
 import type { ReviewStateStore } from './ReviewStateStore';
 import type { Rating, ReviewCard, ReviewMetrics } from './types';
 import { RATINGS } from './types';
+import posthog from '../posthog';
 
 const RATING_LABEL: Record<Rating, string> = { again: 'Again', hard: 'Hard', good: 'Good', easy: 'Easy' };
 
@@ -215,6 +216,12 @@ export function ReviewView({
       };
       const at = Date.now();
       session.rate(card, rating, at, metrics);
+      posthog.capture('flashcard_reviewed', {
+        rating,
+        card_kind: card.kind,
+        correct: metrics.correct,
+        overridden: metrics.overridden,
+      });
       setRevealMeta(null);
       setFace(freshFace());
       setNow(at);

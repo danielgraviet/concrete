@@ -130,6 +130,7 @@ import { verifyCodeQuestions } from './quiz/verifyCode';
 import type { RequestShare, ShareTarget } from './web/share/types';
 import { ONBOARDING_ENABLED, ProductTour } from './onboarding';
 import { getBackend } from './backend';
+import posthog from './posthog';
 
 const SettingsPanel = lazy(() =>
   import('./settings/SettingsPanel').then((m) => ({ default: m.SettingsPanel })),
@@ -1085,6 +1086,7 @@ export default function App({ accountSlot, onShare }: { accountSlot?: ReactNode;
     if (onboarding && onboardingStep === 1) setWalkthroughNoteCreated(true);
     const title = relative.split('/').pop()?.replace(/\.md$/i, '') ?? 'Untitled';
     const content = body ?? `# ${title}\n\n`;
+    posthog.capture('note_created', { during_onboarding: onboarding, in_folder: relative.includes('/') });
     setContents((prev) => ({ ...prev, [relative]: content }));
     setOpenTabs((tabs) => openNoteInTabs(tabs, relative));
     setSelected(relative);
@@ -1160,6 +1162,7 @@ export default function App({ accountSlot, onShare }: { accountSlot?: ReactNode;
       if (path === selected && controller.isDirty) await controller.persistence.flush();
       const markdown = path === selected ? controller.content : await loadNoteBody(path);
       await VaultService.exportNotePdf(root, path, markdown, noteExportTitle(markdown, path));
+      posthog.capture('note_exported_pdf');
     } catch (error) {
       console.error('PDF export failed', error);
       window.alert(error instanceof Error ? error.message : 'Could not export that note.');
@@ -1457,6 +1460,15 @@ export default function App({ accountSlot, onShare }: { accountSlot?: ReactNode;
         stage: 'complete',
         metadata: { createdPath, questionCount: doc.questions.length, omittedPdfQuestions },
       });
+      posthog.capture('quiz_generated', {
+        question_count: doc.questions.length,
+        source_count: sourcePaths.length,
+        source_intent: result.sourceIntent,
+        difficulty: quizSettings.difficulty,
+        question_types: types,
+        omitted_pdf_questions: omittedPdfQuestions,
+        duration_ms: Date.now() - startedAt,
+      });
       setNewQuizPaths((current) => (current.includes(createdPath) ? current : [...current, createdPath]));
       setQuizSourceScan((n) => n + 1);
       if (quizJobRef.current === jobId) {
@@ -1479,6 +1491,8 @@ export default function App({ accountSlot, onShare }: { accountSlot?: ReactNode;
         ? error.code
         : undefined;
       console.error('Quiz creation failed', { traceId, stage, errorCode, error });
+      posthog.capture('quiz_generation_failed', { stage, error_code: errorCode, source_intent: result.sourceIntent });
+      posthog.logger.error('quiz generation failed', { stage, error_code: errorCode, source_intent: result.sourceIntent });
       const saved = await recordOutcome({
         status: 'error',
         stage,
@@ -2688,6 +2702,7 @@ export default function App({ accountSlot, onShare }: { accountSlot?: ReactNode;
             }
             onFinished={() => {
               localStorage.setItem('mv:onboarding-complete', '1');
+              posthog.capture('onboarding_completed');
               setOnboarding(false);
               setOnboardingStep(0);
             }}

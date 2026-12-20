@@ -20,7 +20,7 @@ import type { TokenStore } from "./tokens";
 import { handleOAuthRoute, type OAuthStore } from "./oauth";
 import { appendSignal, deleteSignal, listSignals } from "./signals";
 import { findKnowledgeGaps, getLearningBrief, renderBriefMarkdown, type GapCategory } from "./learning";
-import { handleMcpRequest } from "./mcp";
+import { handleMcpRequest, type McpAnalyticsClient } from "./mcp";
 import { buildOpenApiSpec } from "./openapi";
 import type { NoteMeta } from "../../../src/backend/cloud/CloudRepository";
 
@@ -41,6 +41,8 @@ export interface Deps {
   /** Optional OAuth store for `/oauth/*`. */
   oauthStore?: OAuthStore;
   burst?: BurstLimiter;
+  /** Optional PostHog MCP analytics client for `/mcp` tool calls. */
+  mcpAnalytics?: McpAnalyticsClient | null;
   now?: () => number;
   log?: (entry: Record<string, unknown>) => void;
 }
@@ -172,7 +174,7 @@ export async function handleRequest(req: Request, deps: Deps): Promise<Response>
     try {
       const repo = deps.openRepo(uid);
       if (isMcp) {
-        return await handleMcpRequest(req, { uid, scopes, repo, cors, now });
+        return await handleMcpRequest(req, { uid, scopes, repo, cors, now, analytics: deps.mcpAnalytics });
       }
       return await routeV1(req, url, { uid, scopes, repo, cors, log, now, tokenStore: deps.tokenStore });
     } finally {

@@ -10,6 +10,10 @@ export interface Env {
   PUBLIC_URL?: string;
   /** Optional Concrete web app URL shown on the OAuth consent page. */
   CONCRETE_APP_URL?: string;
+  /** Optional PostHog project token for MCP analytics; analytics stays off when unset. */
+  POSTHOG_PROJECT_TOKEN?: string;
+  /** Optional PostHog ingestion host for MCP analytics. */
+  POSTHOG_HOST?: string;
 }
 
 import { parseServiceAccount, type ServiceAccount } from "./googleauth";
