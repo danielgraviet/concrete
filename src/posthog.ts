@@ -2,6 +2,7 @@ import posthog from 'posthog-js';
 
 const token = import.meta.env?.VITE_POSTHOG_PROJECT_TOKEN?.trim();
 const host = import.meta.env?.VITE_POSTHOG_HOST?.trim();
+const uiHost = import.meta.env?.VITE_POSTHOG_UI_HOST?.trim();
 
 /**
  * One-time PostHog init for the renderer (desktop + web). Call sites import the
@@ -25,8 +26,10 @@ export function initPostHog(): void {
     }
     return;
   }
+  const isProxyPath = host.startsWith('/');
   posthog.init(token, {
     api_host: host,
+    ...(isProxyPath ? { ui_host: uiHost || 'https://us.posthog.com' } : {}),
     defaults: '2026-08-30',
     // Global error tracking: wraps window.onerror and window.onunhandledrejection
     // and sends uncaught errors as $exception events.
