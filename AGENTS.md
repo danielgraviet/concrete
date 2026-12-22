@@ -13,3 +13,14 @@ This folder sends data to PostHog project 829318 on https://us.posthog.com, set 
 - Sending PostHog's browser requests through the app's own domain (reverse proxy): `hog skills read instrument-reverse-proxy`
 - Anything else: `hog skills search <keywords>`
 <!-- posthog:setup:end -->
+
+## Cleanup
+
+Always delete `node_modules` directories after finishing tests, builds, and deploys to reclaim disk space:
+
+```sh
+rm -rf node_modules server/notes-api/node_modules server/ai-proxy/node_modules
+```
+
+Only remove them after all verification commands (and any requested deploys, e.g. `wrangler deploy`) have succeeded. Do not delete them if you were only reading/editing files and never installed them, or if the user explicitly asks to keep them for follow-up local commands.
+
