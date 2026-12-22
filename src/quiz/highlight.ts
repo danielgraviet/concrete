@@ -116,18 +116,27 @@ const QUIZ_LANGUAGES: LanguageDescription[] = [
 export type HighlightSpan = { text: string; className: string };
 
 /**
- * Tokenize code with CodeMirror grammars used by the editor. Returns
- * spans carrying `tok-*` classes, or null when the language is unknown.
+ * Tokenize code with CodeMirror grammars used by the editor. Checks the fast
+ * core language list first, then falls back to `@codemirror/language-data`
+ * on demand so quiz snippets highlight the full set of languages.
+ * Returns spans carrying `tok-*` classes, or null when the language is unknown.
  */
 export async function highlightCode(
   code: string,
   language: string,
 ): Promise<HighlightSpan[] | null> {
-  const description = LanguageDescription.matchLanguageName(
+  const normalized = language.trim();
+  if (!normalized) return null;
+
+  let description = LanguageDescription.matchLanguageName(
     QUIZ_LANGUAGES,
-    language,
+    normalized,
     true,
   );
+  if (!description) {
+    const { languages } = await import('@codemirror/language-data');
+    description = LanguageDescription.matchLanguageName(languages, normalized, true);
+  }
   if (!description) return null;
   const support = await description.load();
   const tree = support.language.parser.parse(code);
