@@ -245,7 +245,7 @@ The web app pays comparable costs per session; this worker is a second client, n
 
 ### Remote MCP & OpenAPI
 
-- `POST /mcp` — Streamable HTTP MCP (JSON-RPC 2.0) exposing 9 scope-checked tools (`get_learning_brief`, `find_knowledge_gaps`, `log_learning_signal`, `list_learning_signals`, `get_vault_overview`, `search_notes`, `read_note`, `get_note_context`, `write_note`) and 3 resources (`concrete://brief`, `concrete://gaps`, `concrete://signals`).
+- `POST /mcp` — Streamable HTTP MCP (JSON-RPC 2.0) exposing 11 scope-checked tools (`get_learning_brief`, `find_knowledge_gaps`, `log_learning_signal`, `list_learning_signals`, `get_vault_overview`, `search_notes`, `read_note`, `get_note_context`, `write_note`, `rename_note`, `delete_note`) and 3 resources (`concrete://brief`, `concrete://gaps`, `concrete://signals`).
 - `GET /openapi.json` — OpenAPI 3.1.0 spec for Custom GPT Actions and client generators.
 
 ### CLI (`bin/concrete.mjs`)

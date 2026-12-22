@@ -99,8 +99,6 @@
       "!node_modules/@anthropic-ai/claude-agent-sdk-*/**"
     ],
     "asarUnpack": [
-      "electron/bridge/concreteMcp.mjs",
-      "electron/bridge/concreteToolCli.mjs",
       "node_modules/@modelcontextprotocol/sdk/**",
       "node_modules/zod/**",
       "node_modules/marked/**"

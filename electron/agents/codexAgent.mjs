@@ -211,13 +211,7 @@ export async function getAgentStatus({ apiKey } = {}) {
  *   prompt: string;
  *   apiKey?: string;
  *   agentModel?: string;
- *   concreteMcp?: {
- *     command: string;
- *     args: string[];
- *     env?: Record<string, string>;
- *     cliPath?: string;
- *     bridgeFile?: string;
- *   } | null;
+ *   excalidrawMcp?: { url: string } | null;
  * }} input
  * @param {(event: { kind: string, text: string }) => void} [onProgress]
  * @param {(event: unknown) => void} [onEvent]
@@ -232,12 +226,6 @@ export async function runAgentTurn(input, onProgress, onEvent) {
   const agentModel =
     typeof input.agentModel === 'string' && input.agentModel.trim()
       ? input.agentModel.trim()
-      : null;
-  const concreteMcp =
-    input.concreteMcp &&
-    typeof input.concreteMcp.command === 'string' &&
-    Array.isArray(input.concreteMcp.args)
-      ? input.concreteMcp
       : null;
   const excalidrawMcp = input.excalidrawMcp && typeof input.excalidrawMcp.url === 'string'
     ? input.excalidrawMcp
@@ -269,26 +257,12 @@ export async function runAgentTurn(input, onProgress, onEvent) {
       ...(input.apiKey ? { apiKey: input.apiKey } : {}),
     };
 
-    if (concreteMcp || excalidrawMcp) {
+    if (excalidrawMcp) {
       // With approval_policy=never, Codex cannot prompt for MCP calls and
       // denies them unless the server pre-approves tools.
       codexOptions.config = {
         mcp_servers: {
-          ...(excalidrawMcp ? {
-            excalidraw: toCodexMcpServer(excalidrawMcp.url),
-          } : {}),
-          ...(concreteMcp ? { concrete: {
-            command: concreteMcp.command,
-            args: concreteMcp.args,
-            ...(concreteMcp.env ? { env: concreteMcp.env } : {}),
-            default_tools_approval_mode: 'approve',
-            startup_timeout_sec: 20,
-            tools: {
-              set_theme: { approval_mode: 'approve' },
-              generate_quiz: { approval_mode: 'approve' },
-              export_note_pdf: { approval_mode: 'approve' },
-            },
-          } } : {}),
+          excalidraw: toCodexMcpServer(excalidrawMcp.url),
         },
       };
     }
@@ -306,32 +280,7 @@ export async function runAgentTurn(input, onProgress, onEvent) {
       networkAccessEnabled: true,
     });
 
-    const nodeBin = concreteMcp?.command || 'node';
-    const cliPath = concreteMcp?.cliPath;
-    const bridgeFile = concreteMcp?.bridgeFile;
-
-    const toolHints = concreteMcp
-      ? [
-          'Concrete app tools (prefer MCP; fall back to CLI if MCP tools are missing):',
-          '',
-          'MCP tool names (call these directly when present):',
-          '- mcp__concrete__set_theme({ theme: "concrete"|"martian"|"daytona" })',
-          '- mcp__concrete__generate_quiz({ topic: string, source_paths: string[] })',
-          '- mcp__concrete__export_note_pdf({ note_path: string })',
-          '',
-          ...(cliPath && bridgeFile
-            ? [
-                'CLI fallback (shell) if those MCP tools are NOT in your tool list:',
-                `export CONCRETE_BRIDGE_FILE=${JSON.stringify(bridgeFile)}`,
-                `${nodeBin} ${JSON.stringify(cliPath)} set_theme '{"theme":"martian"}'`,
-                `${nodeBin} ${JSON.stringify(cliPath)} generate_quiz '{"topic":"Topic","source_paths":["Note.md"]}'`,
-                `${nodeBin} ${JSON.stringify(cliPath)} export_note_pdf '{"note_path":"Note.md"}'`,
-                'Do not search the vault for theme settings files.',
-              ]
-            : []),
-          'Do not hand-edit settings files or invent quiz frontmatter when these tools apply.',
-        ]
-      : [];
+    const toolHints = [];
     if (excalidrawMcp) {
       toolHints.push(
         'Excalidraw diagrams: when the user says @excalidraw or asks for a diagram, call mcp__excalidraw__read_me then mcp__excalidraw__create_view. Also write a matching editable scene into the preferred Markdown note as a fenced `excalidraw` block containing valid Excalidraw JSON (type, version, source, elements, appState, files); create_view renders a preview and does not save the note block. If revising, update the existing block in place. Never create a separate .excalidraw file.',
@@ -353,12 +302,6 @@ export async function runAgentTurn(input, onProgress, onEvent) {
       kind: 'status',
       text: notePath ? `Editing ${notePath}…` : 'Starting Codex…',
     });
-    if (concreteMcp) {
-      emit({
-        kind: 'status',
-        text: 'Concrete tools configured (MCP + CLI fallback)',
-      });
-    }
 
     const { events } = await thread.runStreamed(fullPrompt, {
       signal: abort.signal,

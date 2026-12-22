@@ -22,6 +22,7 @@ import type { GradeReport } from '../quiz/types';
 import { getBackend } from '../backend';
 import { MetricsPanel, useMetricsAccess } from './MetricsPanel';
 import { visibleSettingsSections, type SettingsSection } from './sections';
+import { GeneralSection } from './GeneralSection';
 import { WebAiSection } from './WebAiSection';
 import { PRIVACY_POLICY_URL, TERMS_OF_SERVICE_URL } from '../web/legal';
 
@@ -73,7 +74,7 @@ export function SettingsPanel({
   const [sandboxStatus, setSandboxStatus] = useState<SandboxStatus | null>(null);
   const [settingUp, setSettingUp] = useState<string | null>(null);
   const [setupMessage, setSetupMessage] = useState<string | null>(null);
-  const [section, setSection] = useState<SettingsSection>('appearance');
+  const [section, setSection] = useState<SettingsSection>('general');
   const [rubricDashboard, setRubricDashboard] = useState(false);
   const owner = useMetricsAccess();
   const capabilities = getBackend().capabilities;
@@ -195,6 +196,10 @@ export function SettingsPanel({
           <TelemetryView />
         </Suspense>
       ) : null}
+
+      <div className={`mv-settings-group ${section === 'general' ? 'active' : ''}`} style={{ flexDirection: 'column' }}>
+        <GeneralSection />
+      </div>
 
       <Flex direction="column" gap="2" className={`mv-settings-group ${section === 'appearance' ? 'active' : ''}`}>
         <Text size="2" weight="medium">

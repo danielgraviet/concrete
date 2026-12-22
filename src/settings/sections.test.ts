@@ -7,13 +7,13 @@ const ids = (caps: { localAgents: boolean; localTelemetry: boolean }) =>
 describe('visibleSettingsSections', () => {
   it('shows every section when the platform has local agents and telemetry (desktop)', () => {
     expect(ids({ localAgents: true, localTelemetry: true })).toEqual([
-      'appearance', 'editor', 'quiz', 'review', 'ai', 'agent', 'vault', 'activity',
+      'general', 'appearance', 'editor', 'quiz', 'review', 'ai', 'agent', 'vault', 'activity',
     ]);
   });
 
   it('hides Agent and AI Activity when those capabilities are missing (web)', () => {
     expect(ids({ localAgents: false, localTelemetry: false })).toEqual([
-      'appearance', 'editor', 'quiz', 'review', 'ai', 'vault',
+      'general', 'appearance', 'editor', 'quiz', 'review', 'ai', 'vault',
     ]);
   });
 
