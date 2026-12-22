@@ -83,7 +83,15 @@ describe("Remote MCP server (/mcp)", () => {
     const toolsRes = await mcp({ jsonrpc: "2.0", id: 2, method: "tools/list" });
     const toolsJson = (await toolsRes.json()) as { result: { tools: Array<{ name: string }> } };
     expect(toolsJson.result.tools.map((t) => t.name)).toEqual(
-      expect.arrayContaining(["get_learning_brief", "find_knowledge_gaps", "log_learning_signal", "search_notes", "write_note"]),
+      expect.arrayContaining([
+        "get_learning_brief",
+        "find_knowledge_gaps",
+        "log_learning_signal",
+        "search_notes",
+        "write_note",
+        "rename_note",
+        "delete_note",
+      ]),
     );
 
     // Log a signal via MCP
@@ -121,10 +129,41 @@ describe("Remote MCP server (/mcp)", () => {
     );
     expect(((await blockedSignal.json()) as { result: { isError?: boolean } }).result.isError).toBe(true);
 
-    // Write + read note round-trip via MCP
+    // Write + read + rename + delete note round-trip via MCP
     await mcp({ jsonrpc: "2.0", id: 7, method: "tools/call", params: { name: "write_note", arguments: { path: "Systems/MVCC.md", body: "# MVCC\n\nSnapshots.\n" } } });
     const readRes = await mcp({ jsonrpc: "2.0", id: 8, method: "tools/call", params: { name: "read_note", arguments: { path: "Systems/MVCC" } } });
     expect(((await readRes.json()) as { result: { content: Array<{ text: string }> } }).result.content[0].text).toBe("# MVCC\n\nSnapshots.\n");
+
+    const renameRes = await mcp({ jsonrpc: "2.0", id: 81, method: "tools/call", params: { name: "rename_note", arguments: { from: "Systems/MVCC.md", to: "Databases/MVCC" } } });
+    const renameJson = (await renameRes.json()) as { result: { isError?: boolean; structuredContent: { from: string; path: string } } };
+    expect(renameJson.result.isError).toBeUndefined();
+    expect(renameJson.result.structuredContent).toEqual({ from: "Systems/MVCC.md", path: "Databases/MVCC.md" });
+
+    const missingRename = await mcp({ jsonrpc: "2.0", id: 82, method: "tools/call", params: { name: "rename_note", arguments: { from: "Missing.md", to: "Other.md" } } });
+    expect(((await missingRename.json()) as { result: { isError?: boolean } }).result.isError).toBe(true);
+
+    const conflictRename = await mcp({ jsonrpc: "2.0", id: 83, method: "tools/call", params: { name: "rename_note", arguments: { from: "Databases/MVCC.md", to: "Stats/Bayes.md" } } });
+    expect(((await conflictRename.json()) as { result: { isError?: boolean } }).result.isError).toBe(true);
+
+    const blockedRename = await mcp(
+      { jsonrpc: "2.0", id: 84, method: "tools/call", params: { name: "rename_note", arguments: { from: "Databases/MVCC.md", to: "X.md" } } },
+      "readonly",
+    );
+    expect(((await blockedRename.json()) as { result: { isError?: boolean } }).result.isError).toBe(true);
+
+    const blockedDelete = await mcp(
+      { jsonrpc: "2.0", id: 85, method: "tools/call", params: { name: "delete_note", arguments: { path: "Databases/MVCC.md" } } },
+      "readonly",
+    );
+    expect(((await blockedDelete.json()) as { result: { isError?: boolean } }).result.isError).toBe(true);
+
+    const deleteRes = await mcp({ jsonrpc: "2.0", id: 86, method: "tools/call", params: { name: "delete_note", arguments: { path: "Databases/MVCC.md" } } });
+    const deleteJson = (await deleteRes.json()) as { result: { isError?: boolean; structuredContent: { deleted: boolean; path: string } } };
+    expect(deleteJson.result.isError).toBeUndefined();
+    expect(deleteJson.result.structuredContent).toEqual({ deleted: true, path: "Databases/MVCC.md" });
+
+    const missingDelete = await mcp({ jsonrpc: "2.0", id: 87, method: "tools/call", params: { name: "delete_note", arguments: { path: "Databases/MVCC.md" } } });
+    expect(((await missingDelete.json()) as { result: { isError?: boolean } }).result.isError).toBe(true);
 
     // Resources list + read
     const resList = await mcp({ jsonrpc: "2.0", id: 9, method: "resources/list" });
@@ -160,6 +199,8 @@ describe("agent discovery and recovery", () => {
     expect(init.result.instructions).not.toContain("log_learning_signal");
     expect(list.result.tools.map(t => t.name)).toContain("read_note");
     expect(list.result.tools.map(t => t.name)).not.toContain("write_note");
+    expect(list.result.tools.map(t => t.name)).not.toContain("rename_note");
+    expect(list.result.tools.map(t => t.name)).not.toContain("delete_note");
     expect(list.result.tools.map(t => t.name)).not.toContain("log_learning_signal");
     expect(gaps.result.isError).toBe(true);
     expect(gaps.result.content[0].text).toContain("revisit, bridge, verify, frontier");

@@ -42,7 +42,7 @@ describe('createSpanCollector', () => {
     collector.ingest({ type: 'system', subtype: 'init', model: 'claude-sonnet-5' }, 10);
     collector.ingest({
       type: 'assistant',
-      message: { id: 'm1', model: 'claude-sonnet-5', usage: { input_tokens: 100, output_tokens: 20 }, content: [{ type: 'tool_use', id: 'tu1', name: 'mcp__concrete__set_theme' }] },
+      message: { id: 'm1', model: 'claude-sonnet-5', usage: { input_tokens: 100, output_tokens: 20 }, content: [{ type: 'tool_use', id: 'tu1', name: 'mcp__concrete_notes__read_note' }] },
     }, 1000);
     collector.ingest({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 'tu1' }] } }, 1500);
     collector.ingest({
@@ -59,7 +59,7 @@ describe('createSpanCollector', () => {
     expect(llm.map((span) => span.durationMs)).toEqual([1000, 1500]);
     expect(llm.reduce((sum, span) => sum + (span.costUsd ?? 0), 0)).toBeCloseTo(0.05);
     expect(llm[0].costUsd).toBeCloseTo(0.05 * (120 / 500));
-    expect(tool).toMatchObject({ toolName: 'set_theme', startedAt: 1000, durationMs: 500, status: 'ok', parentId: run.spanId });
+    expect(tool).toMatchObject({ toolName: 'read_note', startedAt: 1000, durationMs: 500, status: 'ok', parentId: run.spanId });
   });
 
   it('turns a Codex stream into a turn span and tool spans', () => {

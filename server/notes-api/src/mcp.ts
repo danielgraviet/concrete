@@ -6,6 +6,7 @@
  * (OAuth 2.1 access token, PAT, or Firebase ID token) and scopes as `/v1/*`.
  */
 
+import { CloudError } from "../../../src/backend/cloud/errors";
 import { FirestoreError } from "./firestore";
 import { hasScope, type Scope } from "./scopes";
 import type { NotesRepo } from "./repo";
@@ -194,6 +195,33 @@ const TOOLS: ToolDef[] = [
       additionalProperties: false,
     },
   },
+  {
+    name: "rename_note",
+    description: "Rename or move a note or folder in the user's Concrete vault. Appends .md to the destination for notes when missing.",
+    requiredScope: "write",
+    inputSchema: {
+      type: "object",
+      properties: {
+        from: { type: "string", description: "Current vault-relative note or folder path (e.g. 'Stats/Bayes.md' or 'Stats')." },
+        to: { type: "string", description: "New vault-relative note or folder path (e.g. 'Math/Bayes.md' or 'Math/Probability')." },
+      },
+      required: ["from", "to"],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "delete_note",
+    description: "Delete a note, or a folder and everything under it, from the user's Concrete vault.",
+    requiredScope: "write",
+    inputSchema: {
+      type: "object",
+      properties: {
+        path: { type: "string", description: "Vault-relative note or folder path to delete." },
+      },
+      required: ["path"],
+      additionalProperties: false,
+    },
+  },
 ];
 
 const RESOURCES = [
@@ -311,7 +339,7 @@ async function dispatchOne(raw: unknown, caller: McpCaller, meta: RequestMeta = 
               hasScope(caller.scopes, "read") &&
                 "Start with get_learning_brief. If unavailable, use get_vault_overview with summary=true, then search_notes and read_note. Check source notes before inferring mastery.",
               hasScope(caller.scopes, "signals") && "Only call log_learning_signal when the user asks to record a signal.",
-              hasScope(caller.scopes, "write") && "Only write notes at the user's request. write_note replaces the entire body.",
+              hasScope(caller.scopes, "write") && "Only create, edit, rename, or delete notes at the user's request. write_note replaces the entire body; delete_note removes folders recursively.",
             ].filter(Boolean).join(" "),
           },
         };
@@ -359,6 +387,9 @@ async function dispatchOne(raw: unknown, caller: McpCaller, meta: RequestMeta = 
             const fallback = name === "get_learning_brief" || name === "find_knowledge_gaps"
               ? " Use get_vault_overview with summary=true, then search_notes for specific topics."
               : "";
+            if (error instanceof CloudError) {
+              return toolError(error.message);
+            }
             if (error instanceof FirestoreError) {
               return toolError(`Firestore request failed (HTTP ${error.status}).${fallback}`);
             }
@@ -595,6 +626,25 @@ async function callTool(
       return {
         content: [{ type: "text", text: `Saved ${result.path} (${result.size} bytes).` }],
         structuredContent: result,
+      };
+    }
+    case "rename_note": {
+      const from = typeof args.from === "string" ? args.from.trim() : "";
+      const to = typeof args.to === "string" ? args.to.trim() : "";
+      if (!from || !to) return toolError("Both from and to paths are required.");
+      const path = await repo.rename(from, to);
+      return {
+        content: [{ type: "text", text: `Renamed ${from} to ${path}.` }],
+        structuredContent: { from, path },
+      };
+    }
+    case "delete_note": {
+      const path = typeof args.path === "string" ? args.path.trim() : "";
+      if (!path) return toolError("path is required.");
+      await repo.remove(path);
+      return {
+        content: [{ type: "text", text: `Deleted ${path}.` }],
+        structuredContent: { deleted: true, path },
       };
     }
     default:

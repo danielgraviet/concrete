@@ -312,9 +312,6 @@ interface AiAgentRunRequest {
   agentProviderId?: 'codex' | 'claude';
   /** Model id/alias the agent's own CLI should use; omitted = CLI default. */
   agentModel?: string;
-  /** Tutor model the agent's generate_quiz tool should use. */
-  aiBackend?: AiChatBackend;
-  aiModel?: string;
   excalidrawMcpEnabled?: boolean;
 }
 

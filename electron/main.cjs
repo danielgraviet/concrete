@@ -10,7 +10,6 @@ const { extractPdfPages } = require('./pdfText.cjs');
 const { importNotionExport, inspectNotionExport } = require('./notionImport.cjs');
 const { createNoteFile } = require('./noteCreate.cjs');
 const telemetrySpans = require('./telemetrySpans.cjs');
-const { commandPathPrefix, findExecutable } = require('./runtimePaths.cjs');
 
 /** Project / app root (this file lives in electron/). */
 const APP_ROOT = path.join(__dirname, '..');
@@ -26,13 +25,6 @@ function perfMark(label) {
 let mainWindow = null;
 let watcher = null;
 let watchedRoot = null;
-let concreteBridgeInfo = null;
-let concreteToolContext = {
-  vaultRoot: null,
-  notePath: null,
-  aiBackend: 'openrouter',
-  aiModel: null,
-};
 let dotEnvLoaded = false;
 
 const AI_SETTINGS_PATH = path.join(app.getPath('userData'), 'ai-settings.json');
@@ -295,114 +287,6 @@ const PING_OPENROUTER_MODEL = 'openai/gpt-4o-mini';
 // Keep the default on a broadly available model; unavailable model IDs leave
 // the tutor stuck behind the renderer's "Thinking…" state.
 const DEFAULT_OPENROUTER_MODEL = 'openai/gpt-5.6-luna';
-
-async function ensureConcreteBridge() {
-  if (concreteBridgeInfo) return concreteBridgeInfo;
-  const bridge = await import(
-    pathToFileURL(path.join(__dirname, 'bridge', 'concreteBridge.mjs')).href
-  );
-  concreteBridgeInfo = await bridge.startConcreteBridge({
-    getMainWindow: () => mainWindow,
-    getContext: () => ({
-      vaultRoot: concreteToolContext.vaultRoot || watchedRoot,
-      notePath: concreteToolContext.notePath,
-    }),
-    // The agent's generate_quiz tool uses the same model as the tutor.
-    chat: ({ messages, temperature, max_tokens }) =>
-      completeChat(concreteToolContext.aiBackend, {
-        model: concreteToolContext.aiModel,
-        messages,
-        temperature,
-        max_tokens,
-      }),
-    BrowserWindow,
-  });
-  console.log('[concrete] tool bridge on', concreteBridgeInfo.url);
-  return concreteBridgeInfo;
-}
-
-function buildConcreteMcpConfig() {
-  if (!concreteBridgeInfo) return null;
-  const mcpPath = path.join(__dirname, 'bridge', 'concreteMcp.mjs');
-  const unpacked = mcpPath.includes(`${path.sep}app.asar${path.sep}`)
-    ? mcpPath.replace(
-        `${path.sep}app.asar${path.sep}`,
-        `${path.sep}app.asar.unpacked${path.sep}`,
-      )
-    : mcpPath;
-
-  if (!fsSync.existsSync(unpacked)) {
-    console.error('[concrete] MCP entry missing:', unpacked);
-    return null;
-  }
-
-  // Persist bridge creds for CLI fallback (agent shell).
-  const bridgeFile = path.join(app.getPath('temp'), 'concrete-bridge.json');
-  try {
-    fsSync.writeFileSync(
-      bridgeFile,
-      JSON.stringify({
-        url: concreteBridgeInfo.url,
-        token: concreteBridgeInfo.token,
-      }),
-      { mode: 0o600 },
-    );
-  } catch (error) {
-    console.error('[concrete] failed to write bridge file', error);
-  }
-
-  const pathPrefix = commandPathPrefix();
-  // Keep this small — Codex flattens env into CLI --config flags (argv limits).
-  const mergedEnv = {
-    PATH: pathPrefix,
-    HOME: process.env.HOME || '',
-    TMPDIR: process.env.TMPDIR || '',
-    USER: process.env.USER || '',
-    LANG: process.env.LANG || 'en_US.UTF-8',
-    CONCRETE_BRIDGE_URL: concreteBridgeInfo.url,
-    CONCRETE_BRIDGE_TOKEN: concreteBridgeInfo.token,
-    CONCRETE_BRIDGE_FILE: bridgeFile,
-  };
-
-  const cliPathRaw = path.join(__dirname, 'bridge', 'concreteToolCli.mjs');
-  const cliPath = cliPathRaw.includes(`${path.sep}app.asar${path.sep}`)
-    ? cliPathRaw.replace(
-        `${path.sep}app.asar${path.sep}`,
-        `${path.sep}app.asar.unpacked${path.sep}`,
-      )
-    : cliPathRaw;
-
-  /** @type {{ command: string, args: string[], env: Record<string, string>, cliPath: string, bridgeFile: string }} */
-  let launch = null;
-
-  // Prefer a real Node installation. This covers desktop launches on Linux,
-  // whose PATH commonly omits ~/.local/bin and package-manager prefixes.
-  const node = findExecutable('node');
-  if (node) {
-    launch = {
-      command: node,
-      args: [unpacked],
-      env: mergedEnv,
-      cliPath,
-      bridgeFile,
-    };
-  }
-
-  if (!launch) {
-    launch = {
-      command: process.execPath,
-      args: [unpacked],
-      env: {
-        ...mergedEnv,
-        ELECTRON_RUN_AS_NODE: '1',
-      },
-      cliPath,
-      bridgeFile,
-    };
-  }
-
-  return launch;
-}
 
 function createWindow() {
   perfMark('window-create-start');
@@ -1269,7 +1153,6 @@ ipcMain.handle('ai:agentStatus', async (_event, payload) => {
 
 ipcMain.handle('ai:agentRun', async (event, payload) => {
   loadDotEnv();
-  await ensureConcreteBridge();
   const providerId = resolveAgentProviderId(payload);
   lastAgentProviderId = providerId;
   const agent = await loadAgentModule(providerId);
@@ -1277,12 +1160,6 @@ ipcMain.handle('ai:agentRun', async (event, payload) => {
     typeof payload?.vaultRoot === 'string' ? payload.vaultRoot.trim() : '';
   const notePath =
     typeof payload?.notePath === 'string' ? payload.notePath.trim() : null;
-  concreteToolContext = {
-    vaultRoot: vaultRoot || watchedRoot,
-    notePath: notePath || null,
-    aiBackend: resolveChatBackend(payload?.aiBackend),
-    aiModel: typeof payload?.aiModel === 'string' && payload.aiModel ? payload.aiModel : null,
-  };
   const trajectory = await createTrajectory({
     provider: providerId,
     vaultRoot,
@@ -1314,7 +1191,6 @@ ipcMain.handle('ai:agentRun', async (event, payload) => {
         typeof payload?.agentModel === 'string' && payload.agentModel.trim()
           ? payload.agentModel.trim()
           : undefined,
-      concreteMcp: buildConcreteMcpConfig(),
       excalidrawMcp,
     },
     (progress) => {

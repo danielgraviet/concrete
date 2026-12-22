@@ -17,8 +17,6 @@ import runtimePaths from '../runtimePaths.cjs';
 
 const execFileAsync = promisify(execFile);
 
-const MCP_TOOL_PREFIX = 'mcp__concrete__';
-
 /** @type {{ abortController: AbortController } | null} */
 let activeRun = null;
 
@@ -145,28 +143,7 @@ function toolStartProgress(name, input) {
   if (typeof name === 'string' && name.startsWith('mcp__excalidraw__')) {
     return { kind: 'tool', text: `Calling excalidraw.${name.slice('mcp__excalidraw__'.length)}…` };
   }
-  if (typeof name === 'string' && name.startsWith(MCP_TOOL_PREFIX)) {
-    return { kind: 'tool', text: `Calling concrete.${name.slice(MCP_TOOL_PREFIX.length)}…` };
-  }
   return null;
-}
-
-function extractPathFromToolResult(resultBlock) {
-  const content = resultBlock?.content;
-  let text = '';
-  if (typeof content === 'string') {
-    text = content;
-  } else if (Array.isArray(content)) {
-    text = content
-      .map((block) =>
-        block && typeof block === 'object' && block.type === 'text'
-          ? String(block.text || '')
-          : '',
-      )
-      .join('\n');
-  }
-  const match = /"path"\s*:\s*"([^"]+)"/.exec(text);
-  return match?.[1] || null;
 }
 
 function toolEndProgress(meta, resultBlock, vaultRoot, changedPaths) {
@@ -186,13 +163,6 @@ function toolEndProgress(meta, resultBlock, vaultRoot, changedPaths) {
     if (rel) changedPaths.push(rel);
     return { kind: 'file', text: `${name === 'Write' ? 'Wrote' : 'Edited'} ${rel || 'file'}` };
   }
-  if (typeof name === 'string' && name.startsWith(MCP_TOOL_PREFIX)) {
-    const label = `concrete.${name.slice(MCP_TOOL_PREFIX.length)}`;
-    if (failed) return { kind: 'error', text: `${label} failed` };
-    const resultPath = extractPathFromToolResult(resultBlock);
-    if (resultPath) changedPaths.push(resultPath);
-    return { kind: 'tool', text: `Finished ${label}` };
-  }
   return null;
 }
 
@@ -203,13 +173,7 @@ function toolEndProgress(meta, resultBlock, vaultRoot, changedPaths) {
  *   prompt: string;
  *   apiKey?: string;
  *   agentModel?: string;
- *   concreteMcp?: {
- *     command: string;
- *     args: string[];
- *     env?: Record<string, string>;
- *     cliPath?: string;
- *     bridgeFile?: string;
- *   } | null;
+ *   excalidrawMcp?: { url: string } | null;
  * }} input
  * @param {(event: { kind: string, text: string }) => void} [onProgress]
  * @param {(event: unknown) => void} [onEvent]
@@ -224,12 +188,6 @@ export async function runAgentTurn(input, onProgress, onEvent) {
   const agentModel =
     typeof input.agentModel === 'string' && input.agentModel.trim()
       ? input.agentModel.trim()
-      : null;
-  const concreteMcp =
-    input.concreteMcp &&
-    typeof input.concreteMcp.command === 'string' &&
-    Array.isArray(input.concreteMcp.args)
-      ? input.concreteMcp
       : null;
   const excalidrawMcp = input.excalidrawMcp && typeof input.excalidrawMcp.url === 'string'
     ? input.excalidrawMcp
@@ -254,28 +212,11 @@ export async function runAgentTurn(input, onProgress, onEvent) {
   };
 
   try {
-    const mcpServers = concreteMcp || excalidrawMcp
-      ? {
-          ...(excalidrawMcp ? { excalidraw: toClaudeMcpServer(excalidrawMcp.url) } : {}),
-          ...(concreteMcp ? {
-          concrete: {
-            type: 'stdio',
-            command: concreteMcp.command,
-            args: concreteMcp.args,
-            ...(concreteMcp.env ? { env: concreteMcp.env } : {}),
-          },
-          } : {}),
-        }
+    const mcpServers = excalidrawMcp
+      ? { excalidraw: toClaudeMcpServer(excalidrawMcp.url) }
       : undefined;
 
-    const toolHints = concreteMcp
-      ? [
-          'Concrete app tools (MCP — prefer these over hand-editing settings files or inventing quiz frontmatter):',
-          '- mcp__concrete__set_theme({ theme: "concrete"|"martian"|"daytona" })',
-          '- mcp__concrete__generate_quiz({ topic: string, source_paths: string[] })',
-          '- mcp__concrete__export_note_pdf({ note_path: string })',
-        ]
-      : [];
+    const toolHints = [];
     if (excalidrawMcp) {
       toolHints.push(
         'Excalidraw diagrams: when the user says @excalidraw or asks for a diagram, call mcp__excalidraw__read_me then mcp__excalidraw__create_view. Also write a matching editable scene into the preferred Markdown note as a fenced `excalidraw` block containing valid Excalidraw JSON (type, version, source, elements, appState, files); create_view renders a preview and does not save the note block. If revising, update the existing block in place. Never create a separate .excalidraw file.',
@@ -297,9 +238,6 @@ export async function runAgentTurn(input, onProgress, onEvent) {
       kind: 'status',
       text: notePath ? `Editing ${notePath}…` : 'Starting Claude…',
     });
-    if (concreteMcp) {
-      emit({ kind: 'status', text: 'Concrete tools configured (MCP)' });
-    }
     if (excalidrawMcp) {
       emit({ kind: 'status', text: 'Excalidraw MCP connected' });
     }

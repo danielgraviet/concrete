@@ -14,7 +14,6 @@ import {
   TextAlignBottomIcon,
 } from '@radix-ui/react-icons';
 import type { AiClient } from '../AiClient';
-import { ChatModelProvider } from '../ChatModelProvider';
 import { buildStudyChatSystemPrompt } from '../systemPrompt';
 import { ensureKatexCss } from '../../editor/math/ensureKatexCss';
 import type { AgentProviderId } from '../../settings/types';
@@ -495,8 +494,6 @@ export function StudyChatPane({
           // Model the BYO agent's own CLI should use; '' lets the CLI pick its default.
           ...(agentModelId ? { agentModel: agentModelId } : {}),
           excalidrawMcpEnabled: useExcalidrawMcp,
-          // The agent's generate_quiz tool writes quizzes with the tutor's model.
-          ...(tutor instanceof ChatModelProvider ? { aiBackend: tutor.id, aiModel: tutor.model } : {}),
         });
         const changed = result.changedPaths?.length
           ? `\n\nChanged: ${result.changedPaths.join(', ')}`

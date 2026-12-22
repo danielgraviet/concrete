@@ -1,6 +1,7 @@
 import type { BackendCapabilities } from '../backend/types';
 
 export type SettingsSection =
+  | 'general'
   | 'appearance'
   | 'editor'
   | 'quiz'
@@ -12,6 +13,7 @@ export type SettingsSection =
   | 'activity';
 
 const SECTIONS: ReadonlyArray<readonly [SettingsSection, string]> = [
+  ['general', 'General'],
   ['appearance', 'Appearance'],
   ['editor', 'Editor'],
   ['quiz', 'Quiz'],
