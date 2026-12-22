@@ -2430,14 +2430,20 @@ div[class*="selectContainer"] [class*="selectItem"][data-state="checked"]{
   --mv-tok-keyword:#7c3aed;
   --mv-tok-string:#0f7b45;
   --mv-tok-number:#b45309;
-  --mv-tok-comment:#7b8190;
+  --mv-tok-comment:#6e7781;
   --mv-tok-func:#1d4ed8;
   --mv-tok-type:#0e7490;
+  --mv-tok-macro:#a21caf;
+  --mv-tok-var:#1f2328;
   --mv-tok-op:#475569;
+  --mv-tok-inserted:#116329;
+  --mv-tok-deleted:#cf222e;
+  --mv-tok-invalid:#d1242f;
   --mv-code-inline:#b3261e;
 }
 .radix-themes.theme-pack-martian{
   --mv-tok-keyword:#d9381e;
+  --mv-tok-macro:#9a3412;
   --mv-code-inline:#d9381e;
 }
 .radix-themes.theme-pack-daytona{
@@ -2450,13 +2456,18 @@ div[class*="selectContainer"] [class*="selectItem"][data-state="checked"]{
   --mv-code-line:#ffffff08;
   --mv-code-ctl-hover:#26282d;
   --mv-code-shadow:#000000b3;
-  --mv-tok-keyword:#00e49a;
-  --mv-tok-string:#f2c879;
+  --mv-tok-keyword:#c792ea;
+  --mv-tok-string:#a5e88b;
   --mv-tok-number:#ff9e64;
-  --mv-tok-comment:#7d8290;
+  --mv-tok-comment:#7d8594;
   --mv-tok-func:#7ab8ff;
-  --mv-tok-type:#5dffc0;
+  --mv-tok-type:#56d4dd;
+  --mv-tok-macro:#f78c6c;
+  --mv-tok-var:#e2e6ef;
   --mv-tok-op:#a8adb8;
+  --mv-tok-inserted:#56d364;
+  --mv-tok-deleted:#ff7b72;
+  --mv-tok-invalid:#ff6b6b;
   --mv-code-inline:#ff8a9b;
 }
 
@@ -2487,27 +2498,73 @@ div[class*="selectContainer"] [class*="selectItem"][data-state="checked"]{
 /* Syntax tokens (classes from @lezer/highlight classHighlighter) */
 .wysiwyg [class*="codeMirrorWrapper"] .tok-keyword,
 .wysiwyg [class*="codeMirrorWrapper"] .tok-operatorKeyword,
+.wysiwyg [class*="codeMirrorWrapper"] .tok-definitionKeyword,
+.wysiwyg [class*="codeMirrorWrapper"] .tok-moduleKeyword,
 .wysiwyg [class*="codeMirrorWrapper"] .tok-modifier,
 .wysiwyg [class*="codeMirrorWrapper"] .tok-controlKeyword{color:var(--mv-tok-keyword)!important;font-weight:600}
 .wysiwyg [class*="codeMirrorWrapper"] .tok-string,
 .wysiwyg [class*="codeMirrorWrapper"] .tok-string2,
+.wysiwyg [class*="codeMirrorWrapper"] .tok-docString,
+.wysiwyg [class*="codeMirrorWrapper"] .tok-attributeValue,
+.wysiwyg [class*="codeMirrorWrapper"] .tok-character,
+.wysiwyg [class*="codeMirrorWrapper"] .tok-url,
 .wysiwyg [class*="codeMirrorWrapper"] .tok-regexp{color:var(--mv-tok-string)!important}
 .wysiwyg [class*="codeMirrorWrapper"] .tok-number,
+.wysiwyg [class*="codeMirrorWrapper"] .tok-integer,
+.wysiwyg [class*="codeMirrorWrapper"] .tok-float,
 .wysiwyg [class*="codeMirrorWrapper"] .tok-bool,
 .wysiwyg [class*="codeMirrorWrapper"] .tok-atom,
-.wysiwyg [class*="codeMirrorWrapper"] .tok-null{color:var(--mv-tok-number)!important}
+.wysiwyg [class*="codeMirrorWrapper"] .tok-null,
+.wysiwyg [class*="codeMirrorWrapper"] .tok-literal,
+.wysiwyg [class*="codeMirrorWrapper"] .tok-unit,
+.wysiwyg [class*="codeMirrorWrapper"] .tok-color{color:var(--mv-tok-number)!important}
 .wysiwyg [class*="codeMirrorWrapper"] .tok-comment,
 .wysiwyg [class*="codeMirrorWrapper"] .tok-lineComment,
-.wysiwyg [class*="codeMirrorWrapper"] .tok-blockComment{color:var(--mv-tok-comment)!important;font-style:italic}
+.wysiwyg [class*="codeMirrorWrapper"] .tok-blockComment,
+.wysiwyg [class*="codeMirrorWrapper"] .tok-docComment{color:var(--mv-tok-comment)!important;font-style:italic}
+.wysiwyg [class*="codeMirrorWrapper"] .tok-variableName,
+.wysiwyg [class*="codeMirrorWrapper"] .tok-local{color:var(--mv-tok-var)!important}
 .wysiwyg [class*="codeMirrorWrapper"] .tok-variableName.tok-definition,
 .wysiwyg [class*="codeMirrorWrapper"] .tok-propertyName,
+.wysiwyg [class*="codeMirrorWrapper"] .tok-attributeName,
 .wysiwyg [class*="codeMirrorWrapper"] .tok-function{color:var(--mv-tok-func)!important}
 .wysiwyg [class*="codeMirrorWrapper"] .tok-typeName,
 .wysiwyg [class*="codeMirrorWrapper"] .tok-className,
+.wysiwyg [class*="codeMirrorWrapper"] .tok-tagName,
 .wysiwyg [class*="codeMirrorWrapper"] .tok-namespace{color:var(--mv-tok-type)!important}
+.wysiwyg [class*="codeMirrorWrapper"] .tok-macroName,
+.wysiwyg [class*="codeMirrorWrapper"] .tok-annotation,
+.wysiwyg [class*="codeMirrorWrapper"] .tok-labelName,
+.wysiwyg [class*="codeMirrorWrapper"] .tok-self,
+.wysiwyg [class*="codeMirrorWrapper"] .tok-special,
+.wysiwyg [class*="codeMirrorWrapper"] .tok-escape,
+.wysiwyg [class*="codeMirrorWrapper"] .tok-meta{color:var(--mv-tok-macro)!important}
 .wysiwyg [class*="codeMirrorWrapper"] .tok-operator,
+.wysiwyg [class*="codeMirrorWrapper"] .tok-compareOperator,
+.wysiwyg [class*="codeMirrorWrapper"] .tok-arithmeticOperator,
+.wysiwyg [class*="codeMirrorWrapper"] .tok-logicOperator,
+.wysiwyg [class*="codeMirrorWrapper"] .tok-bitwiseOperator,
+.wysiwyg [class*="codeMirrorWrapper"] .tok-updateOperator,
+.wysiwyg [class*="codeMirrorWrapper"] .tok-definitionOperator,
+.wysiwyg [class*="codeMirrorWrapper"] .tok-derefOperator,
+.wysiwyg [class*="codeMirrorWrapper"] .tok-typeOperator,
+.wysiwyg [class*="codeMirrorWrapper"] .tok-controlOperator,
 .wysiwyg [class*="codeMirrorWrapper"] .tok-punctuation,
-.wysiwyg [class*="codeMirrorWrapper"] .tok-meta{color:var(--mv-tok-op)!important}
+.wysiwyg [class*="codeMirrorWrapper"] .tok-separator,
+.wysiwyg [class*="codeMirrorWrapper"] .tok-bracket,
+.wysiwyg [class*="codeMirrorWrapper"] .tok-brace,
+.wysiwyg [class*="codeMirrorWrapper"] .tok-paren,
+.wysiwyg [class*="codeMirrorWrapper"] .tok-squareBracket,
+.wysiwyg [class*="codeMirrorWrapper"] .tok-angleBracket{color:var(--mv-tok-op)!important}
+.wysiwyg [class*="codeMirrorWrapper"] .tok-heading{color:var(--mv-tok-type)!important;font-weight:700}
+.wysiwyg [class*="codeMirrorWrapper"] .tok-strong{font-weight:700}
+.wysiwyg [class*="codeMirrorWrapper"] .tok-emphasis{font-style:italic}
+.wysiwyg [class*="codeMirrorWrapper"] .tok-strikethrough{text-decoration:line-through}
+.wysiwyg [class*="codeMirrorWrapper"] .tok-link{color:var(--mv-tok-func)!important;text-decoration:underline}
+.wysiwyg [class*="codeMirrorWrapper"] .tok-inserted{color:var(--mv-tok-inserted)!important}
+.wysiwyg [class*="codeMirrorWrapper"] .tok-deleted{color:var(--mv-tok-deleted)!important}
+.wysiwyg [class*="codeMirrorWrapper"] .tok-changed{color:var(--mv-tok-number)!important}
+.wysiwyg [class*="codeMirrorWrapper"] .tok-invalid{color:var(--mv-tok-invalid)!important;text-decoration:underline wavy var(--mv-tok-invalid)}
 
 /* Inline code: subtle chip instead of bare colored text */
 .wysiwyg .mdxeditor-root-contenteditable code:not([class*="codeMirror"] *){
@@ -2573,13 +2630,24 @@ div[class*="selectContainer"] [class*="selectItem"][data-state="checked"]{
 .quiz-option-text{min-width:0}
 
 /* Syntax tokens inside quiz snippets (same palette as the editor) */
-.quiz-code .tok-keyword,.quiz-code .tok-operatorKeyword,.quiz-code .tok-modifier,.quiz-code .tok-controlKeyword{color:var(--mv-tok-keyword);font-weight:600}
-.quiz-code .tok-string,.quiz-code .tok-string2,.quiz-code .tok-regexp{color:var(--mv-tok-string)}
-.quiz-code .tok-number,.quiz-code .tok-bool,.quiz-code .tok-atom,.quiz-code .tok-null{color:var(--mv-tok-number)}
-.quiz-code .tok-comment,.quiz-code .tok-lineComment,.quiz-code .tok-blockComment{color:var(--mv-tok-comment);font-style:italic}
-.quiz-code .tok-variableName.tok-definition,.quiz-code .tok-propertyName,.quiz-code .tok-function{color:var(--mv-tok-func)}
-.quiz-code .tok-typeName,.quiz-code .tok-className,.quiz-code .tok-namespace{color:var(--mv-tok-type)}
-.quiz-code .tok-operator,.quiz-code .tok-punctuation,.quiz-code .tok-meta{color:var(--mv-tok-op)}
+.quiz-code .tok-keyword,.quiz-code .tok-operatorKeyword,.quiz-code .tok-definitionKeyword,.quiz-code .tok-moduleKeyword,.quiz-code .tok-modifier,.quiz-code .tok-controlKeyword{color:var(--mv-tok-keyword);font-weight:600}
+.quiz-code .tok-string,.quiz-code .tok-string2,.quiz-code .tok-docString,.quiz-code .tok-attributeValue,.quiz-code .tok-character,.quiz-code .tok-url,.quiz-code .tok-regexp{color:var(--mv-tok-string)}
+.quiz-code .tok-number,.quiz-code .tok-integer,.quiz-code .tok-float,.quiz-code .tok-bool,.quiz-code .tok-atom,.quiz-code .tok-null,.quiz-code .tok-literal,.quiz-code .tok-unit,.quiz-code .tok-color{color:var(--mv-tok-number)}
+.quiz-code .tok-comment,.quiz-code .tok-lineComment,.quiz-code .tok-blockComment,.quiz-code .tok-docComment{color:var(--mv-tok-comment);font-style:italic}
+.quiz-code .tok-variableName,.quiz-code .tok-local{color:var(--mv-tok-var)}
+.quiz-code .tok-variableName.tok-definition,.quiz-code .tok-propertyName,.quiz-code .tok-attributeName,.quiz-code .tok-function{color:var(--mv-tok-func)}
+.quiz-code .tok-typeName,.quiz-code .tok-className,.quiz-code .tok-tagName,.quiz-code .tok-namespace{color:var(--mv-tok-type)}
+.quiz-code .tok-macroName,.quiz-code .tok-annotation,.quiz-code .tok-labelName,.quiz-code .tok-self,.quiz-code .tok-special,.quiz-code .tok-escape,.quiz-code .tok-meta{color:var(--mv-tok-macro)}
+.quiz-code .tok-operator,.quiz-code .tok-compareOperator,.quiz-code .tok-arithmeticOperator,.quiz-code .tok-logicOperator,.quiz-code .tok-bitwiseOperator,.quiz-code .tok-updateOperator,.quiz-code .tok-definitionOperator,.quiz-code .tok-derefOperator,.quiz-code .tok-typeOperator,.quiz-code .tok-controlOperator,.quiz-code .tok-punctuation,.quiz-code .tok-separator,.quiz-code .tok-bracket,.quiz-code .tok-brace,.quiz-code .tok-paren,.quiz-code .tok-squareBracket,.quiz-code .tok-angleBracket{color:var(--mv-tok-op)}
+.quiz-code .tok-heading{color:var(--mv-tok-type);font-weight:700}
+.quiz-code .tok-strong{font-weight:700}
+.quiz-code .tok-emphasis{font-style:italic}
+.quiz-code .tok-strikethrough{text-decoration:line-through}
+.quiz-code .tok-link{color:var(--mv-tok-func);text-decoration:underline}
+.quiz-code .tok-inserted{color:var(--mv-tok-inserted)}
+.quiz-code .tok-deleted{color:var(--mv-tok-deleted)}
+.quiz-code .tok-changed{color:var(--mv-tok-number)}
+.quiz-code .tok-invalid{color:var(--mv-tok-invalid);text-decoration:underline wavy var(--mv-tok-invalid)}
 
 /* ── Runnable code blocks in notes ────────────────────────────────────── */
 .runnable-code{margin:14px 0 22px}

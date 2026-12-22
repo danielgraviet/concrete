@@ -36,7 +36,7 @@ import {
   extractPastedImageDataUrl,
   type ImageEditingContext,
 } from './images';
-import { RUN_CODE_EVENT, runnableCodeBlockDescriptor } from './RunnableCodeBlock';
+import { CODE_BLOCK_LANGUAGES } from './codeBlockLanguages';
 import { excalidrawCodeBlockDescriptor } from '../integrations/excalidraw/ExcalidrawCodeBlock';
 import { mermaidCodeBlockDescriptor } from '../integrations/mermaid/MermaidCodeBlock';
 import { quoteExitPlugin } from './quote';
@@ -150,7 +150,7 @@ export function createDefaultWysiwygPlugins(
     linkPlugin(),
     codeBlockPlugin({
       defaultCodeBlockLanguage: 'python',
-      codeBlockEditorDescriptors: [excalidrawCodeBlockDescriptor, mermaidCodeBlockDescriptor, runnableCodeBlockDescriptor],
+      codeBlockEditorDescriptors: [excalidrawCodeBlockDescriptor, mermaidCodeBlockDescriptor],
     }),
     codeMirrorPlugin({
       // Stable `tok-*` classes so token colors follow the active theme via CSS.
@@ -167,24 +167,11 @@ export function createDefaultWysiwygPlugins(
                   : indentMore(view),
             },
             { key: 'Shift-Tab', run: indentLess },
-            {
-              // Run the block (handled by RunnableCodeBlock's wrapper).
-              key: 'Mod-Enter',
-              run: (view) => {
-                view.dom.dispatchEvent(new CustomEvent(RUN_CODE_EVENT, { bubbles: true }));
-                return true;
-              },
-            },
           ]),
         ),
       ],
-      codeBlockLanguages: {
-        python: 'Python',
-        typescript: 'TypeScript',
-        mermaid: 'Mermaid',
-        text: 'Raw Text',
-        '': 'Raw Text',
-      },
+      codeBlockLanguages: CODE_BLOCK_LANGUAGES,
+      autoLoadLanguageSupport: true,
     }),
     imagePlugin(imageHandlers),
     tablePlugin(),
@@ -215,13 +202,8 @@ export function createLiteWysiwygPlugins(): NonNullable<MDXEditorProps['plugins'
     }),
     codeMirrorPlugin({
       codeMirrorExtensions: [syntaxHighlighting(classHighlighter)],
-      codeBlockLanguages: {
-        python: 'Python',
-        typescript: 'TypeScript',
-        mermaid: 'Mermaid',
-        text: 'Raw Text',
-        '': 'Raw Text',
-      },
+      codeBlockLanguages: CODE_BLOCK_LANGUAGES,
+      autoLoadLanguageSupport: true,
     }),
     markdownShortcutPlugin(),
     selectionMenuPlugin(),
