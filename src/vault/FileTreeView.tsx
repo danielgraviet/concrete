@@ -25,6 +25,10 @@ const PinnedNotesContext = createContext<{
   paths: ReadonlySet<string>;
   toggle: (path: string) => void;
 }>({ paths: new Set(), toggle: () => undefined });
+const ArchivedFoldersContext = createContext<{
+  paths: ReadonlySet<string>;
+  toggle: (path: string) => void;
+}>({ paths: new Set(), toggle: () => undefined });
 /** "Share…" in the context menus; absent when sharing is unavailable (desktop). */
 const ShareContext = createContext<((path: string, kind: TreeItemKind) => void) | undefined>(undefined);
 const MoveContext = createContext<((path: string) => void) | undefined>(undefined);
@@ -44,6 +48,8 @@ type FileTreeViewProps = {
   quizStatus?: Record<string, 'grading' | 'graded'>;
   pinnedPaths?: string[];
   onTogglePin?: (path: string) => void;
+  archivedFolders?: string[];
+  onToggleArchiveFolder?: (path: string) => void;
   onSelectFile: (path: string, options?: { preview?: boolean }) => void;
   onSelectFolder: (path: string) => void;
   onRename: (path: string, kind: TreeItemKind, nextName: string) => void | Promise<void>;
@@ -143,6 +149,8 @@ function FolderBranch({
   const isRenaming = renaming?.kind === 'folder' && renaming.path === node.path;
   const badges = useContext(BadgesContext);
   const onShare = useContext(ShareContext);
+  const archivedFolders = useContext(ArchivedFoldersContext);
+  const isArchived = archivedFolders.paths.has(node.path);
   const hasNewInside =
     !isOpen && [...badges.keys()].some((path) => path.startsWith(`${node.path}/`));
 
@@ -235,6 +243,9 @@ function FolderBranch({
             Rename
           </ContextMenu.Item>
           {onShare ? <ContextMenu.Item onSelect={() => onShare(node.path, 'folder')}>Share…</ContextMenu.Item> : null}
+          <ContextMenu.Item onSelect={() => archivedFolders.toggle(node.path)}>
+            {isArchived ? 'Unarchive folder' : 'Archive folder'}
+          </ContextMenu.Item>
           <ContextMenu.Separator />
           <ContextMenu.Item
             color="red"
@@ -439,6 +450,37 @@ function filterTree(node: VaultFolderNode, allowed: Set<string>): VaultFolderNod
   return { ...node, children };
 }
 
+/**
+ * Split a full tree into active nodes and archived folder branches. Nested
+ * archived folders are extracted once (if a parent is already archived, its
+ * subtree stays under that parent).
+ */
+function partitionArchived(
+  node: VaultFolderNode,
+  archivedSet: ReadonlySet<string>,
+): { active: VaultFolderNode; archived: VaultFolderNode[] } {
+  if (archivedSet.size === 0) return { active: node, archived: [] };
+  const archived: VaultFolderNode[] = [];
+  const walk = (folder: VaultFolderNode): VaultFolderNode => {
+    const children: VaultTreeNode[] = [];
+    for (const child of folder.children) {
+      if (child.type === 'folder') {
+        if (archivedSet.has(child.path)) {
+          archived.push(child);
+          continue;
+        }
+        children.push(walk(child));
+      } else {
+        children.push(child);
+      }
+    }
+    return { ...folder, children };
+  };
+  const active = walk(node);
+  archived.sort((a, b) => a.path.localeCompare(b.path));
+  return { active, archived };
+}
+
 export function FileTreeView({
   files,
   folders = [],
@@ -449,6 +491,8 @@ export function FileTreeView({
   quizStatus,
   pinnedPaths = [],
   onTogglePin,
+  archivedFolders = [],
+  onToggleArchiveFolder,
   onSelectFile,
   onSelectFolder,
   onRename,
@@ -458,13 +502,20 @@ export function FileTreeView({
   onShare,
 }: FileTreeViewProps) {
   const pinnedPathSet = useMemo(() => new Set(pinnedPaths), [pinnedPaths]);
-  const tree = useMemo(() => {
+  const archivedSet = useMemo(() => new Set(archivedFolders), [archivedFolders]);
+  const { activeTree, archivedNodes } = useMemo(() => {
     const full = buildFileTree(files, folders, pinnedPathSet);
-    if (!filterPaths) return full;
-    return filterTree(full, new Set(filterPaths));
-  }, [files, folders, filterPaths, pinnedPathSet]);
+    const { active, archived } = partitionArchived(full, archivedSet);
+    if (!filterPaths) return { activeTree: active, archivedNodes: archived };
+    const allowed = new Set(filterPaths);
+    const filteredArchived = archived
+      .map((branch) => filterTree(branch, allowed))
+      .filter((branch) => branch.children.length > 0);
+    return { activeTree: filterTree(active, allowed), archivedNodes: filteredArchived };
+  }, [files, folders, filterPaths, pinnedPathSet, archivedSet]);
 
   const [expanded, setExpanded] = useState<Set<string>>(() => new Set());
+  const [archivedOpen, setArchivedOpen] = useState(false);
   const [movingPath, setMovingPath] = useState<string | null>(null);
   const [moveFolder, setMoveFolder] = useState('');
   const [renaming, setRenaming] = useState<{ path: string; kind: TreeItemKind } | null>(
@@ -522,6 +573,8 @@ export function FileTreeView({
   };
   const openMove = (path: string) => { setMovingPath(path); setMoveFolder(''); };
 
+  const showArchivedExpanded = archivedOpen || Boolean(filterPaths && archivedNodes.length > 0);
+
   return (
     <div
       className="file-tree"
@@ -542,8 +595,9 @@ export function FileTreeView({
       <ShareContext.Provider value={onShare}>
       <MoveContext.Provider value={openMove}>
       <BadgesContext.Provider value={badges}>
+        <ArchivedFoldersContext.Provider value={{ paths: archivedSet, toggle: onToggleArchiveFolder ?? (() => undefined) }}>
         <PinnedNotesContext.Provider value={{ paths: pinnedPathSet, toggle: onTogglePin ?? (() => undefined) }}>
-        {tree.children.map((child) => (
+        {activeTree.children.map((child) => (
           <TreeNode
             key={`${child.type}:${child.path}`}
             node={child}
@@ -562,7 +616,45 @@ export function FileTreeView({
             onExportPdf={onExportPdf}
           />
         ))}
+        {archivedNodes.length > 0 ? (
+          <div className="tree-archived-section">
+            <button
+              type="button"
+              className="tree-archived-toggle"
+              aria-expanded={showArchivedExpanded}
+              onClick={() => setArchivedOpen((open) => !open)}
+            >
+              {showArchivedExpanded ? <ChevronDownIcon width={13} height={13} /> : <ChevronRightIcon width={13} height={13} />}
+              <ArchiveIcon width={13} height={13} />
+              <span>Archived</span>
+            </button>
+            {showArchivedExpanded ? (
+              <div className="tree-archived-list">
+                {archivedNodes.map((branch) => (
+                  <TreeNode
+                    key={`archived:${branch.path}`}
+                    node={branch}
+                    depth={0}
+                    selected={selected}
+                    activeFolder={activeFolder}
+                    expanded={expanded}
+                    renaming={renaming}
+                    onToggle={toggle}
+                    onSelectFile={onSelectFile}
+                    onSelectFolder={onSelectFolder}
+                    onStartRename={(path, kind) => setRenaming({ path, kind })}
+                    onCommitRename={commitRename}
+                    onCancelRename={() => setRenaming(null)}
+                    onDelete={onDelete}
+                    onExportPdf={onExportPdf}
+                  />
+                ))}
+              </div>
+            ) : null}
+          </div>
+        ) : null}
         </PinnedNotesContext.Provider>
+        </ArchivedFoldersContext.Provider>
       </BadgesContext.Provider>
       </MoveContext.Provider>
       </ShareContext.Provider>

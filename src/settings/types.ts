@@ -80,7 +80,7 @@ export const DEFAULT_QUIZ_SETTINGS: QuizGenerationSettings = {
   mcqCount: 2,
   clozeCount: 1,
   openCount: 1,
-  codeCount: 1,
+  codeCount: 0,
   difficulty: 'medium',
   gradingStyle: 'balanced',
   customRubric: '',

@@ -4,33 +4,86 @@ export type SettingsSection =
   | 'general'
   | 'appearance'
   | 'editor'
+  | 'vault'
   | 'quiz'
   | 'review'
   | 'ai'
   | 'agent'
-  | 'vault'
+  | 'integrations'
   | 'metrics'
   | 'activity';
 
-const SECTIONS: ReadonlyArray<readonly [SettingsSection, string]> = [
-  ['general', 'General'],
-  ['appearance', 'Appearance'],
-  ['editor', 'Editor'],
-  ['quiz', 'Quiz'],
-  ['review', 'Review'],
-  ['ai', 'Tutor AI'],
-  ['agent', 'Agent'],
-  ['vault', 'Vault'],
-  ['metrics', 'User metrics'],
-  ['activity', 'AI Activity'],
+export type SettingsSectionGroup = {
+  id: string;
+  label: string;
+  items: ReadonlyArray<readonly [SettingsSection, string]>;
+};
+
+const SECTION_GROUPS: ReadonlyArray<SettingsSectionGroup> = [
+  {
+    id: 'workspace',
+    label: 'Workspace',
+    items: [
+      ['general', 'General'],
+      ['appearance', 'Appearance'],
+      ['editor', 'Editor'],
+      ['vault', 'Vault'],
+    ],
+  },
+  {
+    id: 'learning',
+    label: 'Learning',
+    items: [
+      ['quiz', 'Quiz'],
+      ['review', 'Review'],
+    ],
+  },
+  {
+    id: 'ai',
+    label: 'AI & Integrations',
+    items: [
+      ['ai', 'Tutor AI'],
+      ['agent', 'Agent'],
+      ['integrations', 'Integrations'],
+    ],
+  },
+  {
+    id: 'insights',
+    label: 'Insights',
+    items: [
+      ['metrics', 'User metrics'],
+      ['activity', 'AI Activity'],
+    ],
+  },
 ];
 
-/** Settings tabs this platform can back: Agent needs a runner; AI Activity needs a telemetry store. */
+function isSectionVisible(
+  id: SettingsSection,
+  capabilities: Pick<BackendCapabilities, 'localAgents' | 'localTelemetry' | 'diskImport'>,
+  owner: boolean,
+): boolean {
+  if (id === 'metrics') return owner;
+  if (id === 'vault') return capabilities.diskImport;
+  if (id === 'agent') return capabilities.localAgents;
+  if (id === 'activity') return capabilities.localTelemetry;
+  return true;
+}
+
+/** Grouped settings tabs this platform can back, omitting empty groups. */
+export function visibleSettingsSectionGroups(
+  capabilities: Pick<BackendCapabilities, 'localAgents' | 'localTelemetry' | 'diskImport'>,
+  owner = false,
+): ReadonlyArray<SettingsSectionGroup> {
+  return SECTION_GROUPS.map((group) => ({
+    ...group,
+    items: group.items.filter(([id]) => isSectionVisible(id, capabilities, owner)),
+  })).filter((group) => group.items.length > 0);
+}
+
+/** Flat list of visible settings tabs this platform can back. */
 export function visibleSettingsSections(
-  capabilities: Pick<BackendCapabilities, 'localAgents' | 'localTelemetry'>,
+  capabilities: Pick<BackendCapabilities, 'localAgents' | 'localTelemetry' | 'diskImport'>,
   owner = false,
 ): ReadonlyArray<readonly [SettingsSection, string]> {
-  return SECTIONS.filter(([id]) =>
-    id === 'metrics' ? owner : id === 'agent' ? capabilities.localAgents : id === 'activity' ? capabilities.localTelemetry : true,
-  );
+  return visibleSettingsSectionGroups(capabilities, owner).flatMap((group) => group.items);
 }

@@ -1,0 +1,70 @@
+.monument-card {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  width: 100%;
+  margin: -16px 0 28px;
+  padding: 0 20px;
+  text-align: left;
+  font: inherit;
+  font-size: 13px;
+  color: inherit;
+  cursor: pointer;
+  border: 1px solid var(--mv-border);
+  border-radius: 12px;
+  background: radial-gradient(ellipse 135px 85px at 68px 50%, #8096ef47, transparent), var(--mv-surface);
+}
+.monument-card:hover { border-color: var(--mv-muted); }
+.monument-card .monument { width: 100px; height: 96px; }
+.monument-card > span:first-of-type { display: grid; gap: 4px; }
+.monument-card strong { font-size: 15px; }
+.monument-card span span, .monument-help { color: var(--gray-11); }
+.monument-card > span:last-child { margin-left: auto; display: flex; gap: 6px; align-items: center; font-weight: 600; }
+@container (max-width: 440px) {
+  .monument-card { display: grid; grid-template-columns: auto 1fr; gap: 4px 10px; padding: 6px 10px; }
+  .monument-card .monument { grid-row: span 2; }
+  .monument-card > span:first-of-type { align-self: end; }
+  .monument-card > span:last-child { margin: 0; align-self: start; }
+}
+.monument-scene {
+  display: flex;
+  align-items: center;
+  justify-content: space-evenly;
+  flex-wrap: wrap;
+  padding: 14px;
+  margin: 14px 0 18px;
+  border-radius: 16px;
+  color: #fff;
+  background: radial-gradient(ellipse at 30% 55%, #486a97, transparent 62%), linear-gradient(145deg, #121834, #292344);
+}
+.monument-scene .monument { width: min(100%, 274px); height: clamp(185px, 34vh, 290px); }
+.monument-scene > div { width: min(100%, 200px); display: grid; gap: 6px; font-size: 13px; color: #dfdefb; }
+.monument-scene strong { font-size: 19px; color: white; }
+.monument-scene input { width: 100%; margin: 10px 0 0; cursor: pointer; accent-color: #ffc979; }
+.monument-scene button { color: white; font: inherit; cursor: pointer; text-decoration: underline; background: none; border: 0; text-align: left; padding: 0; }
+.monument-focus { filter: drop-shadow(0 0 12px var(--aura)); }
+.monument-help { font-size: 13px; margin: 4px 0; }
+.material-collection li button {
+  display: grid;
+  gap: 2px;
+  justify-items: center;
+  font: inherit;
+  color: inherit;
+  background: transparent;
+  border: none;
+  border-radius: inherit;
+  width: 100%;
+  padding: 10px 0;
+}
+.material-collection li button:enabled { cursor: pointer; }
+.material-collection li button:enabled:hover { background: var(--gray-a3); }
+@media (prefers-reduced-motion: no-preference) {
+  .monument-scene .monument-piece { animation: monument-arrive .4s ease-out both; }
+  .monument-scene .monument-focus { animation: monument-float 3s ease-in-out infinite alternate; }
+}
+@keyframes monument-arrive {
+  from { opacity: 0; transform: translateY(-14px); }
+}
+@keyframes monument-float {
+  to { transform: translateY(-7px); }
+}
