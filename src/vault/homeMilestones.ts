@@ -1,3 +1,20 @@
+import sand from './materials/sand.png';
+import pebble from './materials/pebble.png';
+import amber from './materials/amber.png';
+import glass from './materials/glass.png';
+import brick from './materials/brick.png';
+import copper from './materials/copper.png';
+import concrete from './materials/concrete.png';
+import amethyst from './materials/amethyst.png';
+import granite from './materials/granite.png';
+import jade from './materials/jade.png';
+import marble from './materials/marble.png';
+import ruby from './materials/ruby.png';
+import obsidian from './materials/obsidian.png';
+import gold from './materials/gold.png';
+import opal from './materials/opal.png';
+import diamond from './materials/diamond.png';
+
 /** Streak flame stages and quiz-count ranks shown on the vault home screen. */
 
 export type FlameStageKey = 'ember' | 'spark' | 'campfire' | 'bonfire' | 'bluecore' | 'inferno' | 'eternal';
@@ -39,21 +56,26 @@ export const FLAME_STAGES: readonly FlameStage[] = [
     outer: ['#f59e00', '#ffd84d'], mid: ['#ffe27a', '#fff6c8'], core: ['#ffffff', '#ffffff'], glow: 'rgba(255, 200, 40, 0.65)', chip: '#f5b800' },
 ];
 
-export type RankKey = 'sand' | 'pebble' | 'brick' | 'concrete' | 'granite' | 'marble' | 'obsidian' | 'gold' | 'diamond';
+export const QUIZ_RANKS = [
+  { key: 'sand', name: 'Sand', min: 0, color: '#e8ae50', image: sand },
+  { key: 'pebble', name: 'Pebble', min: 1, color: '#7095bd', image: pebble },
+  { key: 'amber', name: 'Amber', min: 3, color: '#f89416', image: amber },
+  { key: 'glass', name: 'Sea glass', min: 5, color: '#38cabc', image: glass },
+  { key: 'brick', name: 'Brick', min: 10, color: '#d96336', image: brick },
+  { key: 'copper', name: 'Copper', min: 15, color: '#c97950', image: copper },
+  { key: 'concrete', name: 'Concrete', min: 20, color: '#969886', image: concrete },
+  { key: 'amethyst', name: 'Amethyst', min: 30, color: '#ad64ed', image: amethyst },
+  { key: 'granite', name: 'Granite', min: 50, color: '#ce8d80', image: granite },
+  { key: 'jade', name: 'Jade', min: 75, color: '#40bb83', image: jade },
+  { key: 'marble', name: 'Marble', min: 100, color: '#d7b681', image: marble },
+  { key: 'ruby', name: 'Ruby', min: 125, color: '#e32752', image: ruby },
+  { key: 'obsidian', name: 'Obsidian', min: 200, color: '#834ade', image: obsidian },
+  { key: 'gold', name: 'Gold', min: 500, color: '#efb122', image: gold },
+  { key: 'opal', name: 'Opal', min: 750, color: '#ee95de', image: opal },
+  { key: 'diamond', name: 'Diamond', min: 1000, color: '#59bcff', image: diamond },
+] as const;
 
-export type QuizRank = { key: RankKey; name: string; min: number; label: string; color: string };
-
-export const QUIZ_RANKS: readonly QuizRank[] = [
-  { key: 'sand', name: 'Sand', min: 0, label: '0', color: '#b8ad94' },
-  { key: 'pebble', name: 'Pebble', min: 1, label: '1', color: '#8f8f8c' },
-  { key: 'brick', name: 'Brick', min: 10, label: '10', color: '#c4603f' },
-  { key: 'concrete', name: 'Concrete', min: 20, label: '20', color: '#9a9893' },
-  { key: 'granite', name: 'Granite', min: 50, label: '50', color: '#c98a82' },
-  { key: 'marble', name: 'Marble', min: 100, label: '100', color: '#c9b48c' },
-  { key: 'obsidian', name: 'Obsidian', min: 200, label: '200', color: '#8a5cff' },
-  { key: 'gold', name: 'Gold', min: 500, label: '500', color: '#e3b13a' },
-  { key: 'diamond', name: 'Diamond', min: 1000, label: '1K', color: '#6cc6ff' },
-];
+export type QuizRank = typeof QUIZ_RANKS[number];
 
 function lastAtOrBelow<T extends { min: number }>(tiers: readonly T[], value: number): number {
   let index = 0;

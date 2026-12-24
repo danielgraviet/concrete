@@ -15,17 +15,3 @@ export function seededRandom(seed: number): () => number {
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
   };
 }
-
-export type Point = [number, number];
-
-/** Pointy-top hexagon corners, clockwise from the top. */
-export function hexPoints(cx: number, cy: number, r: number): Point[] {
-  return [-90, -30, 30, 90, 150, 210].map((deg) => {
-    const t = (deg * Math.PI) / 180;
-    return [cx + r * Math.cos(t), cy + r * Math.sin(t)];
-  });
-}
-
-export function pointList(points: Point[]): string {
-  return points.map(([x, y]) => `${x.toFixed(2)},${y.toFixed(2)}`).join(' ');
-}

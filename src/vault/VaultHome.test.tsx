@@ -38,7 +38,7 @@ describe('VaultHome milestones', () => {
     expect(html).toContain('streak-flame-ember-stage');
     expect(html).toContain('Cold ember');
     expect(html).toContain('rank-badge-sand');
-    expect(html).toContain('0 / 1 to Pebble');
+    expect(html).toContain('1 more quiz to Pebble');
   });
 
   it('shows the flame stage and rank for the current totals', () => {
@@ -46,16 +46,21 @@ describe('VaultHome milestones', () => {
     const html = render(38, days);
     expect(html).toContain('streak-flame-bonfire');
     expect(html).toContain('6 more days to Blue core');
-    expect(html).toContain('rank-badge-concrete');
-    expect(html).toContain('38 / 50 to Granite');
-    expect(html).toContain('Ranks unlocked: 3 of 8');
+    expect(html).toContain('rank-badge-amethyst');
+    expect(html).toContain('12 more quizzes to Granite');
+    expect(html).toContain('Collection · 7/15');
   });
 
-  it('renders every rank badge with unique gradient ids', () => {
+  it('previews early unlocks and celebrates a complete collection', () => {
+    expect(render(1, [])).toContain('2 more quizzes to Amber');
+    expect(render(3, [])).toContain('2 more quizzes to Sea glass');
+    expect(render(1000, [])).toContain('Collection complete!');
+  });
+
+  it('renders distinct artwork for every material', () => {
     const html = renderToStaticMarkup(<>{QUIZ_RANKS.map((rank) => <RankBadge key={rank.key} rank={rank} progress={0.5} />)}</>);
-    const ids = [...html.matchAll(/<clipPath id="([^"]+)"/g)].map((match) => match[1]);
-    expect(ids).toHaveLength(QUIZ_RANKS.length);
-    expect(new Set(ids).size).toBe(ids.length);
+    expect(html.match(/<image /g)).toHaveLength(QUIZ_RANKS.length);
+    expect(new Set(QUIZ_RANKS.map(rank => rank.image)).size).toBe(QUIZ_RANKS.length);
     expect(html).not.toMatch(/NaN|undefined/);
   });
 });

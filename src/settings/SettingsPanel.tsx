@@ -1,6 +1,6 @@
 import { lazy, Suspense, useEffect, useState } from 'react';
 import { Button, Checkbox, Flex, Heading, Link, Select, Text, TextField } from '@radix-ui/themes';
-import { ArrowLeftIcon } from '@radix-ui/react-icons';
+import { ArrowLeftIcon, ChevronDownIcon, ExclamationTriangleIcon, ExternalLinkIcon } from '@radix-ui/react-icons';
 import type { SettingsStore } from './SettingsStore';
 import type {
   AgentProviderId,
@@ -21,7 +21,7 @@ import { RubricDashboard } from './RubricDashboard';
 import type { GradeReport } from '../quiz/types';
 import { getBackend } from '../backend';
 import { MetricsPanel, useMetricsAccess } from './MetricsPanel';
-import { visibleSettingsSections, type SettingsSection } from './sections';
+import { visibleSettingsSectionGroups, type SettingsSection } from './sections';
 import { GeneralSection } from './GeneralSection';
 import { WebAiSection } from './WebAiSection';
 import { PRIVACY_POLICY_URL, TERMS_OF_SERVICE_URL } from '../web/legal';
@@ -76,9 +76,13 @@ export function SettingsPanel({
   const [setupMessage, setSetupMessage] = useState<string | null>(null);
   const [section, setSection] = useState<SettingsSection>('general');
   const [rubricDashboard, setRubricDashboard] = useState(false);
+  const [resetPanelOpen, setResetPanelOpen] = useState(false);
+  const [resetStep, setResetStep] = useState<'idle' | 'confirm' | 'done'>('idle');
+  const [resetPhrase, setResetPhrase] = useState('');
   const owner = useMetricsAccess();
   const capabilities = getBackend().capabilities;
   const isWeb = getBackend().target === 'web';
+  const sectionGroups = visibleSettingsSectionGroups(capabilities, owner);
 
   useEffect(() => store.subscribe(setSettings), [store]);
 
@@ -146,35 +150,27 @@ export function SettingsPanel({
           <Heading size="3">Settings</Heading>
         </div>
         <nav className="mv-settings-nav" role="tablist" aria-label="Settings sections" aria-orientation="vertical">
-          {visibleSettingsSections(capabilities, owner).map(([id, label]) => (
-            <button
-              key={id}
-              type="button"
-              role="tab"
-              aria-selected={section === id}
-              className={section === id ? 'selected' : ''}
-              onClick={() => {
-                setSection(id);
-                setRubricDashboard(false);
-              }}
-            >
-              {label}
-            </button>
+          {sectionGroups.map((group) => (
+            <div key={group.id} className="mv-settings-nav-group">
+              <span className="mv-settings-nav-label">{group.label}</span>
+              {group.items.map(([id, label]) => (
+                <button
+                  key={id}
+                  type="button"
+                  role="tab"
+                  aria-selected={section === id}
+                  className={section === id ? 'selected' : ''}
+                  onClick={() => {
+                    setSection(id);
+                    setRubricDashboard(false);
+                  }}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
           ))}
         </nav>
-        <Button variant="soft" color="gray" size="1" className="mv-settings-reset" onClick={() => store.reset()}>
-          Reset all settings
-        </Button>
-        {isWeb ? (
-          <div className="mv-settings-legal">
-            <a href={TERMS_OF_SERVICE_URL} target="_blank" rel="noopener noreferrer">
-              Terms of Service
-            </a>
-            <a href={PRIVACY_POLICY_URL} target="_blank" rel="noopener noreferrer">
-              Privacy Policy
-            </a>
-          </div>
-        ) : null}
       </aside>
 
       <main className={`mv-settings-content${section === 'activity' || section === 'metrics' ? ' wide' : ''}`}>
@@ -197,17 +193,183 @@ export function SettingsPanel({
         </Suspense>
       ) : null}
 
-      <div className={`mv-settings-group ${section === 'general' ? 'active' : ''}`} style={{ flexDirection: 'column' }}>
-        <GeneralSection />
+      <div className={`mv-settings-group mv-settings-stack ${section === 'general' ? 'active' : ''}`}>
+        <header className="mv-settings-page-head">
+          <h2>General</h2>
+          <p>App info, legal policies, and advanced reset controls.</p>
+        </header>
+
+        {onReplayOnboarding ? (
+          <section className="mv-settings-card">
+            <div className="mv-settings-row">
+              <div className="mv-settings-row-copy">
+                <strong>Getting started walkthrough</strong>
+                <span>Replay the guided introduction to vaults, notes, and quizzes.</span>
+              </div>
+              <Button type="button" variant="soft" color="gray" size="2" onClick={onReplayOnboarding}>
+                Replay walkthrough
+              </Button>
+            </div>
+          </section>
+        ) : null}
+
+        <section className="mv-settings-card">
+          <div className="mv-settings-card-head">
+            <h3>About &amp; Legal</h3>
+          </div>
+          <div className="mv-settings-row">
+            <div className="mv-settings-row-copy">
+              <strong>Concrete</strong>
+              <span>{isWeb ? 'Cloud-synced Markdown vault and study workspace.' : 'Local Markdown vault for knowledge you can build on.'}</span>
+            </div>
+          </div>
+          {isWeb ? (
+            <>
+              <a
+                className="mv-settings-link-row"
+                href={TERMS_OF_SERVICE_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                <div className="mv-settings-row-copy">
+                  <strong>Terms of Service</strong>
+                  <span>Usage terms, account policies, and service conditions.</span>
+                </div>
+                <ExternalLinkIcon width={14} height={14} />
+              </a>
+              <a
+                className="mv-settings-link-row"
+                href={PRIVACY_POLICY_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                <div className="mv-settings-row-copy">
+                  <strong>Privacy Policy</strong>
+                  <span>How Concrete stores and handles your notes and account data.</span>
+                </div>
+                <ExternalLinkIcon width={14} height={14} />
+              </a>
+            </>
+          ) : null}
+        </section>
+
+        <section className="mv-settings-card">
+          <div className="mv-settings-row">
+            <div className="mv-settings-row-copy">
+              <strong>Remote Notes MCP</strong>
+              <span>Connect external AI agents like Claude, ChatGPT, or Codex to your cloud vault.</span>
+            </div>
+            <Button type="button" variant="soft" color="gray" size="2" onClick={() => setSection('integrations')}>
+              Manage
+            </Button>
+          </div>
+        </section>
+
+        <details
+          className="mv-settings-danger-details"
+          open={resetPanelOpen}
+          onToggle={(event) => {
+            const nextOpen = event.currentTarget.open;
+            setResetPanelOpen(nextOpen);
+            if (!nextOpen) {
+              setResetStep('idle');
+              setResetPhrase('');
+            }
+          }}
+        >
+          <summary className="mv-settings-danger-summary">
+            <ChevronDownIcon className="mv-settings-danger-chevron" width={14} height={14} />
+            <span>Advanced</span>
+          </summary>
+          <div className="mv-settings-danger-body">
+            <div className="mv-settings-row">
+              <div className="mv-settings-row-copy">
+                <strong>Reset all settings</strong>
+                <span>Restores theme, editor, quiz, review, and AI preferences to defaults. Your notes and quiz history are not deleted.</span>
+              </div>
+              {resetStep === 'idle' ? (
+                <Button
+                  type="button"
+                  variant="outline"
+                  color="red"
+                  size="2"
+                  onClick={() => setResetStep('confirm')}
+                >
+                  Reset…
+                </Button>
+              ) : null}
+            </div>
+
+            {resetStep === 'confirm' ? (
+              <div className="mv-settings-reset-confirm" role="alert">
+                <div className="mv-settings-reset-confirm-head">
+                  <ExclamationTriangleIcon width={15} height={15} />
+                  <span>Type <code>RESET</code> to confirm restoring all settings to defaults.</span>
+                </div>
+                <div className="mv-settings-reset-confirm-actions">
+                  <input
+                    type="text"
+                    className="mv-settings-reset-input"
+                    aria-label="Type RESET to confirm"
+                    placeholder="RESET"
+                    value={resetPhrase}
+                    autoComplete="off"
+                    spellCheck={false}
+                    onChange={(event) => setResetPhrase(event.target.value)}
+                  />
+                  <Button
+                    type="button"
+                    variant="soft"
+                    color="gray"
+                    size="2"
+                    onClick={() => {
+                      setResetStep('idle');
+                      setResetPhrase('');
+                    }}
+                  >
+                    Cancel
+                  </Button>
+                  <Button
+                    type="button"
+                    color="red"
+                    size="2"
+                    disabled={resetPhrase.trim() !== 'RESET'}
+                    onClick={() => {
+                      store.reset();
+                      setResetPhrase('');
+                      setResetStep('done');
+                    }}
+                  >
+                    Confirm reset
+                  </Button>
+                </div>
+              </div>
+            ) : null}
+
+            {resetStep === 'done' ? (
+              <Text size="1" color="green">
+                All settings were restored to defaults.
+              </Text>
+            ) : null}
+          </div>
+        </details>
+      </div>
+
+      <div className={`mv-settings-group mv-settings-stack ${section === 'integrations' ? 'active' : ''}`}>
+        <header className="mv-settings-page-head">
+          <h2>Integrations</h2>
+          <p>Connect external tools and AI agents to your Concrete vault.</p>
+        </header>
+        <section className="mv-settings-card mv-settings-card-padded">
+          <GeneralSection />
+        </section>
       </div>
 
       <Flex direction="column" gap="2" className={`mv-settings-group ${section === 'appearance' ? 'active' : ''}`}>
-        <Text size="2" weight="medium">
-          Theme
-        </Text>
-        <Text size="1" color="gray">
-          Visual packs for chrome, accents, and type
-        </Text>
+        <header className="mv-settings-page-head">
+          <h2>Appearance</h2>
+          <p>Visual packs for chrome, accents, and typography.</p>
+        </header>
         <div className="mv-theme-packs">
           {THEME_PACKS.map((pack) => {
             const selected = settings.themePack === pack.id;
@@ -235,9 +397,10 @@ export function SettingsPanel({
       </Flex>
 
       <Flex direction="column" gap="2" className={`mv-settings-group ${section === 'editor' ? 'active' : ''}`}>
-        <Text size="2" weight="medium">
-          Editor
-        </Text>
+        <header className="mv-settings-page-head">
+          <h2>Editor</h2>
+          <p>Writing and autosave preferences.</p>
+        </header>
         <TextField.Root
           type="number"
           min={0}
@@ -257,13 +420,10 @@ export function SettingsPanel({
       </Flex>
 
       <Flex direction="column" gap="3" className={`mv-settings-group ${section === 'review' ? 'active' : ''}`}>
-        <Text size="2" weight="medium">
-          Spaced repetition
-        </Text>
-        <Text size="1" color="gray">
-          Cards are scheduled with FSRS, the algorithm Anki uses. Higher retention means more
-          reviews but fewer forgotten cards.
-        </Text>
+        <header className="mv-settings-page-head">
+          <h2>Review</h2>
+          <p>Cards are scheduled with FSRS, the algorithm Anki uses. Higher retention means more reviews but fewer forgotten cards.</p>
+        </header>
         <Flex gap="3" wrap="wrap">
           <label className="mv-quiz-count-field">
             <Text size="1" color="gray">
@@ -334,12 +494,10 @@ export function SettingsPanel({
       </Flex>
 
       <Flex direction="column" gap="3" className={`mv-settings-group ${section === 'quiz' ? 'active' : ''}`}>
-        <Text size="2" weight="medium">
-          Quiz generation
-        </Text>
-        <Text size="1" color="gray">
-          Defaults used when you generate a quiz from notes
-        </Text>
+        <header className="mv-settings-page-head">
+          <h2>Quiz</h2>
+          <p>Default counts, difficulty, grading rubric, and code sandbox settings for new quizzes.</p>
+        </header>
 
         <Flex gap="3" wrap="wrap">
           <label className="mv-quiz-count-field">
@@ -508,9 +666,10 @@ export function SettingsPanel({
       </Flex>
 
       <Flex direction="column" gap="2" className={`mv-settings-group ${section === 'ai' ? 'active' : ''}`}>
-        <Text size="2" weight="medium">
-          Tutor AI
-        </Text>
+        <header className="mv-settings-page-head">
+          <h2>Tutor AI</h2>
+          <p>Model selection and AI provider settings for chat, quiz generation, and grading.</p>
+        </header>
         {isWeb ? (
           <WebAiSection
             active={section === 'ai'}
@@ -639,12 +798,10 @@ export function SettingsPanel({
       </Flex>
 
       <Flex direction="column" gap="2" className={`mv-settings-group ${section === 'agent' ? 'active' : ''}`}>
-        <Text size="2" weight="medium">
-          Agent
-        </Text>
-        <Text size="1" color="gray">
-          Bring-your-own agent edits notes on disk using your Codex or Claude Code CLI login. Tutor AI API keys are kept separate.
-        </Text>
+        <header className="mv-settings-page-head">
+          <h2>Agent</h2>
+          <p>Bring-your-own agent edits notes on disk using your Codex or Claude Code CLI login. Tutor AI API keys are kept separate.</p>
+        </header>
         <Select.Root
           value={settings.agentProviderId}
           onValueChange={(value) =>
@@ -712,8 +869,10 @@ export function SettingsPanel({
       </Flex>
 
       <Flex direction="column" gap="2" className={`mv-settings-group ${section === 'vault' ? 'active' : ''}`}>
-        <Text size="2" weight="medium">Vault</Text>
-        <Text size="1" color="gray">Your Markdown files live in your Documents/Concrete folder by default.</Text>
+        <header className="mv-settings-page-head">
+          <h2>Vault</h2>
+          <p>Manage where your Markdown files live and import notes from other apps.</p>
+        </header>
         <Text size="1" color="gray">{vaultRoot ?? 'Documents/Concrete'}</Text>
         {onImportObsidian ? (
           <Button type="button" variant="soft" onClick={onImportObsidian}>
@@ -724,16 +883,6 @@ export function SettingsPanel({
           <Button type="button" variant="soft" onClick={onImportNotion}>
             Import Notion Export
           </Button>
-        ) : null}
-        {onReplayOnboarding ? (
-          <>
-            <Button type="button" variant="soft" color="gray" onClick={onReplayOnboarding}>
-              Replay walkthrough
-            </Button>
-            <Text size="1" color="gray">
-              Replay the required getting started walkthrough.
-            </Text>
-          </>
         ) : null}
       </Flex>
         </>

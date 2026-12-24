@@ -29,29 +29,34 @@ describe('rankProgress', () => {
   it.each([
     [0, 'sand'],
     [1, 'pebble'],
-    [9, 'pebble'],
+    [3, 'amber'],
+    [5, 'glass'],
     [10, 'brick'],
+    [15, 'copper'],
     [20, 'concrete'],
+    [30, 'amethyst'],
     [50, 'granite'],
+    [75, 'jade'],
     [100, 'marble'],
+    [125, 'ruby'],
     [200, 'obsidian'],
     [500, 'gold'],
-    [999, 'gold'],
+    [750, 'opal'],
     [1000, 'diamond'],
   ])('%i quizzes is %s', (count, key) => {
     expect(rankProgress(count).current.key).toBe(key);
   });
 
   it('reports progress toward the next rank', () => {
-    const result = rankProgress(35);
-    expect(result.current.key).toBe('concrete');
+    const result = rankProgress(40);
+    expect(result.current.key).toBe('amethyst');
     expect(result.next?.key).toBe('granite');
     expect(result.progress).toBeCloseTo(0.5);
   });
 
   it('treats negative and fractional counts safely', () => {
     expect(rankProgress(-4).current.key).toBe('sand');
-    expect(rankProgress(9.9).current.key).toBe('pebble');
+    expect(rankProgress(9.9).current.key).toBe('glass');
   });
 });
 

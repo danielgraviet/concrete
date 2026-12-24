@@ -186,10 +186,20 @@ function loadSidebarWidth(): number {
 }
 const NEW_QUIZZES_KEY = 'mv:new-quizzes';
 const pinnedNotesStorageKey = (vaultRoot: string) => `mv:pinned-notes:${vaultRoot || 'demo'}`;
+const archivedFoldersStorageKey = (vaultRoot: string) => `mv:archived-folders:${vaultRoot || 'demo'}`;
 
 function readPinnedNotes(vaultRoot: string): string[] {
   try {
     const parsed: unknown = JSON.parse(localStorage.getItem(pinnedNotesStorageKey(vaultRoot)) ?? '[]');
+    return Array.isArray(parsed) ? parsed.filter((path): path is string => typeof path === 'string') : [];
+  } catch {
+    return [];
+  }
+}
+
+function readArchivedFolders(vaultRoot: string): string[] {
+  try {
+    const parsed: unknown = JSON.parse(localStorage.getItem(archivedFoldersStorageKey(vaultRoot)) ?? '[]');
     return Array.isArray(parsed) ? parsed.filter((path): path is string => typeof path === 'string') : [];
   } catch {
     return [];
@@ -266,6 +276,7 @@ export default function App({ accountSlot, onShare }: { accountSlot?: ReactNode;
   const [walkthroughNoteCreated, setWalkthroughNoteCreated] = useState(false);
   const [activeFolder, setActiveFolder] = useState('');
   const [pinnedNotes, setPinnedNotes] = useState<{ vault: string; paths: string[] }>({ vault: '', paths: [] });
+  const [archivedFolders, setArchivedFolders] = useState<{ vault: string; paths: string[] }>({ vault: '', paths: [] });
   const [treeFocus, setTreeFocus] = useState<{
     kind: TreeItemKind;
     path: string;
@@ -488,7 +499,51 @@ export default function App({ accountSlot, onShare }: { accountSlot?: ReactNode;
 
   useEffect(() => {
     setPinnedNotes({ vault: pinVault, paths: readPinnedNotes(pinVault) });
+    setArchivedFolders({ vault: pinVault, paths: readArchivedFolders(pinVault) });
   }, [pinVault]);
+
+  const updateArchivedFolders = (update: (paths: string[]) => string[]) => {
+    const current = archivedFolders.vault === pinVault ? archivedFolders.paths : readArchivedFolders(pinVault);
+    const paths = update(current);
+    setArchivedFolders({ vault: pinVault, paths });
+    try {
+      localStorage.setItem(archivedFoldersStorageKey(pinVault), JSON.stringify(paths));
+    } catch {
+      // Archive state remains valid for this session when storage is unavailable.
+    }
+  };
+
+  const toggleArchivedFolder = (path: string) => {
+    const current = archivedFolders.vault === pinVault ? archivedFolders.paths : readArchivedFolders(pinVault);
+    const isArchiving = !current.includes(path);
+    const paths = isArchiving
+      ? [...current, path]
+      : current.filter((folderPath) => folderPath !== path);
+    setArchivedFolders({ vault: pinVault, paths });
+    try {
+      localStorage.setItem(archivedFoldersStorageKey(pinVault), JSON.stringify(paths));
+    } catch {
+      // Archive state remains valid for this session when storage is unavailable.
+    }
+    if (isArchiving && (activeFolder === path || activeFolder.startsWith(`${path}/`))) {
+      setActiveFolder('');
+      setTreeFocus(null);
+    }
+  };
+
+  const renameArchivedFolder = (path: string, target: string) => {
+    updateArchivedFolders((current) => current.map((folderPath) =>
+      folderPath === path || folderPath.startsWith(`${path}/`)
+        ? `${target}${folderPath.slice(path.length)}`
+        : folderPath,
+    ));
+  };
+
+  const removeArchivedFolder = (path: string) => {
+    updateArchivedFolders((current) => current.filter((folderPath) =>
+      folderPath !== path && !folderPath.startsWith(`${path}/`),
+    ));
+  };
 
   const togglePinnedNote = (path: string) => {
     const current = pinnedNotes.vault === pinVault ? pinnedNotes.paths : readPinnedNotes(pinVault);
@@ -1812,6 +1867,7 @@ export default function App({ accountSlot, onShare }: { accountSlot?: ReactNode;
         try {
           const renamed = await vault.rename(path, target);
           renamePinnedPath(path, renamed, 'folder');
+          renameArchivedFolder(path, renamed);
           void review.linked.renamePath(path, renamed, 'folder').catch((error) => console.error('[cards] could not relink cards', error));
           setContents((prev) => {
             const copy: Record<string, string> = {};
@@ -1851,6 +1907,7 @@ export default function App({ accountSlot, onShare }: { accountSlot?: ReactNode;
           .sort((a, b) => a.localeCompare(b)),
       );
       renamePinnedPath(path, target, 'folder');
+      renameArchivedFolder(path, target);
       void review.linked.renamePath(path, target, 'folder').catch((error) => console.error('[cards] could not relink cards', error));
       vault.setFiles((current) =>
         current
@@ -1980,6 +2037,7 @@ export default function App({ accountSlot, onShare }: { accountSlot?: ReactNode;
     }
 
     removePinnedPath(path, kind);
+    if (kind === 'folder') removeArchivedFolder(path);
 
     setContents((prev) => {
       const copy = { ...prev };
@@ -2278,6 +2336,8 @@ export default function App({ accountSlot, onShare }: { accountSlot?: ReactNode;
               quizStatus={quizStatus}
               pinnedPaths={pinnedNotes.vault === pinVault ? pinnedNotes.paths : []}
               onTogglePin={togglePinnedNote}
+              archivedFolders={archivedFolders.vault === pinVault ? archivedFolders.paths : []}
+              onToggleArchiveFolder={toggleArchivedFolder}
               onSelectFile={select}
               onSelectFolder={(path) => {
                 setActiveFolder(path);

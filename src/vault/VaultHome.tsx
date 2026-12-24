@@ -7,6 +7,7 @@ import { isQuizPath } from '../quiz/paths';
 import { summarizeActivity } from '../quiz/progressStats';
 import { noteTitle, parentDir } from './fileTree';
 import { flameProgress, QUIZ_RANKS, rankProgress, type QuizRank } from './homeMilestones';
+import { MonumentCollection } from './Monument';
 import { RankBadge } from './RankBadge';
 import { StreakFlame } from './StreakFlame';
 
@@ -50,11 +51,17 @@ export function VaultHome({ recentPaths, availablePaths, historyStore, activityS
   const rank = rankProgress(attempts.length);
   const [rankUpFrom, setRankUpFrom] = useState<number | null>(null);
 
-  // The rank reveal plays every time the home screen opens: the tier below
-  // cracks apart to show the metal you hold now (nothing to crack from sand).
+  // Remember the threshold, since new materials can change the rank indices.
   useEffect(() => {
-    setRankUpFrom(rank.index > 0 ? rank.index - 1 : null);
-  }, [rank.index]);
+    const key = 'concrete:rank-seen:' + vaultRoot;
+    try {
+      const previous = Number(localStorage.getItem(key));
+      localStorage.setItem(key, String(rank.current.min));
+      if (rank.current.min > previous) setRankUpFrom(rank.index - 1);
+    } catch {
+      // Storage may be disabled. Progress still comes from quiz history.
+    }
+  }, [vaultRoot, rank.index, rank.current.min]);
 
   useEffect(() => {
     if (rankUpFrom === null) return;
@@ -108,7 +115,7 @@ export function VaultHome({ recentPaths, availablePaths, historyStore, activityS
           </div>
         </div>
         <div
-          className={`vault-home-stat vault-home-stat-rank${rank.current.key === 'sand' ? ' is-cold' : ''}`}
+          className="vault-home-stat vault-home-stat-rank"
           style={{ '--chip': rank.current.color, '--card-glow': `${rank.current.color}22` } as CSSProperties}
         >
           <div className="vault-home-stat-art">
@@ -124,24 +131,19 @@ export function VaultHome({ recentPaths, availablePaths, historyStore, activityS
               <span className="vault-home-stat-value">{attempts.length}</span>
               <span className="vault-home-tier"><span className="vault-home-tier-chip" />{rank.current.name}</span>
               <span className="vault-home-next">
-                {rank.next ? `${attempts.length} / ${rank.next.min} to ${rank.next.name}` : 'Top rank reached'}
-              </span>
-              <span className="vault-home-shelf" aria-label={`Ranks unlocked: ${rank.index} of ${QUIZ_RANKS.length - 1}`} role="img">
-                {QUIZ_RANKS.slice(1).map((tier, i) => (
-                  <span
-                    key={tier.key}
-                    className={`vault-home-shelf-slot${i + 1 > rank.index ? ' is-locked' : ''}${i + 1 === rank.index ? ' is-current' : ''}`}
-                    title={`${tier.name}: ${tier.min} ${tier.min === 1 ? 'quiz' : 'quizzes'}`}
-                  >
-                    <RankBadge rank={tier} size={26} />
-                  </span>
-                ))}
+                {rank.next ? (
+                  <>
+                    <RankBadge rank={rank.next} size={28} />
+                    {rank.remaining} more {rank.remaining === 1 ? 'quiz' : 'quizzes'} to {rank.next.name}
+                  </>
+                ) : 'Collection complete!'}
               </span>
             </dd>
           </div>
           {rankUpFrom !== null ? <p className="sr-only" role="status">Current rank: {rank.current.name}</p> : null}
         </div>
       </dl>
+      <MonumentCollection key={vaultRoot} rank={rank} vaultRoot={vaultRoot} />
 
       <div className="vault-home-recents">
         <RecentList id="home-recent-files" title="Recent files" paths={recentFiles} empty="Files you open will show up here." onOpen={onOpen} />
