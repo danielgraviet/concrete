@@ -128,6 +128,8 @@ export type SrsFile = {
   quizzes: Record<string, { enabled: boolean }>;
   /** Quiz attempts completed before this are already folded into review. */
   quizSyncAt: number;
+  /** Sibling card keys buried until the next study day rollover (4am): key → card id kept active today. */
+  buried?: { day: string; byKey: Record<string, string> };
 };
 
 export type { ReviewSettings } from '../settings/types';

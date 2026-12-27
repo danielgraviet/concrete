@@ -13,9 +13,27 @@ export type {
   CardMetrics,
 } from './types';
 export { AUTO_ADVANCE_MS, cardWordCount, expectedLatencyMs, inferRating, updateCardMetrics } from './autoRate';
+export {
+  buildFeynmanJudgePrompt,
+  detectTrivialFeynmanAnswer,
+  gradeFeynmanOffline,
+  isFeynmanCard,
+  judgeFeynmanAnswer,
+  parseFeynmanReply,
+} from './feynmanJudge';
+export type { FeynmanCard, FeynmanGrade, FeynmanVerdict } from './feynmanJudge';
+export {
+  buildVariantsPrompt,
+  CardVariantStore,
+  generateCardVariants,
+  parseVariantsReply,
+  variantAsReviewCard,
+  VARIANTS_FILE,
+} from './cardVariants';
+export type { CardVariant, StoredVariantSet, VariantDataAdapter, VariantStyle } from './cardVariants';
 export { CardIndex } from './CardIndex';
 export { ReviewStateStore } from './ReviewStateStore';
-export { ReviewSession, queueCounts } from './ReviewSession';
+export { declusterBySource, ReviewSession, queueCounts, siblingKey } from './ReviewSession';
 export { Scheduler, formatInterval } from './scheduler';
 export { cardsFromNote, cardsFromQuiz, quizCardForQuestion } from './buildCards';
 export { parseNoteCards } from './parseNoteCards';

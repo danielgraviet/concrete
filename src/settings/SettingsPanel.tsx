@@ -486,6 +486,38 @@ export function SettingsPanel({
             <Select.Item value="type">Type the answer</Select.Item>
           </Select.Content>
         </Select.Root>
+        <Text size="2" weight="medium">
+          Explain in your own words (Feynman mode)
+        </Text>
+        <Select.Root
+          value={settings.review.feynmanMode}
+          onValueChange={(value) =>
+            store.setReviewSettings({ feynmanMode: value as 'off' | 'on_demand' | 'always' })
+          }
+        >
+          <Select.Trigger />
+          <Select.Content>
+            <Select.Item value="on_demand">On demand (press F on basic / cloze)</Select.Item>
+            <Select.Item value="always">Always on for basic / cloze</Select.Item>
+            <Select.Item value="off">Off</Select.Item>
+          </Select.Content>
+        </Select.Root>
+        <Text size="2" weight="medium">
+          Dynamic card variants
+        </Text>
+        <Select.Root
+          value={settings.review.dynamicVariants}
+          onValueChange={(value) =>
+            store.setReviewSettings({ dynamicVariants: value as 'off' | 'on_demand' | 'rotate' })
+          }
+        >
+          <Select.Trigger />
+          <Select.Content>
+            <Select.Item value="rotate">Rotate saved variants (keeps original)</Select.Item>
+            <Select.Item value="on_demand">On demand only (press V to vary)</Select.Item>
+            <Select.Item value="off">Off</Select.Item>
+          </Select.Content>
+        </Select.Root>
         <Text size="1" color="gray">
           Write cards in any note: <code>Question :: Answer</code>, <code>Term ::: Definition</code>{' '}
           (both directions), or <code>{'{{cloze}}'}</code> blanks. Review history is saved in{' '}

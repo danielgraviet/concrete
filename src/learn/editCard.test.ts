@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { QuizQuestion } from '../quiz/types';
 import { cardsFromNote, cardsFromQuiz } from './buildCards';
-import { applyCardEdit, quizQuestionForCard } from './editCard';
+import { applyCardDelete, applyCardEdit, quizQuestionForCard } from './editCard';
 import { parseNoteCards } from './parseNoteCards';
 import { ReviewSession } from './ReviewSession';
 import { ReviewStateStore } from './ReviewStateStore';
@@ -116,7 +116,7 @@ describe('rekeying history after an edit', () => {
 
     const result = edited(applyCardEdit(md, cards[1], { kind: 'basic', front: 'Second question, reworded', back: 'Two' }));
     const next = cardsFromNote(PATH, result.markdown);
-    const session = new ReviewSession(cards, store, scheduler, { retention: 0.9, newPerDay: 20, maxReviewsPerDay: 200, typeCloze: false, oneClickReview: true }, now);
+    const session = new ReviewSession(cards, store, scheduler, { retention: 0.9, newPerDay: 20, maxReviewsPerDay: 200, typeCloze: false, oneClickReview: true, feynmanMode: 'on_demand', dynamicVariants: 'rotate' }, now);
     store.rekey(result.migrations, next);
     session.rekey(result.migrations, next);
 
@@ -212,5 +212,78 @@ describe('editing quiz cards', () => {
       question: { ...question, options: question.options.map((o) => ({ ...o, correct: false })) },
     });
     expect(result.ok).toBe(false);
+  });
+});
+
+describe('applyCardDelete', () => {
+  it('deletes a note card even when lines were added or removed above it', () => {
+    const original = 'First :: One\nSecond :: Two';
+    const second = cardAt(original, 1);
+    const shifted = '# Heading\n\nIntro line\n\nFirst :: One\nSecond :: Two\nOutro';
+    const result = applyCardDelete(shifted, second);
+    expect(result).toEqual({
+      ok: true,
+      markdown: '# Heading\n\nIntro line\n\nFirst :: One\nOutro',
+    });
+  });
+
+  it('deletes the matching duplicate card closest to its original line', () => {
+    const original = 'Same :: One\nMiddle\nSame :: Two';
+    const second = cardAt(original, 1);
+    const shifted = '\nSame :: One\nMiddle\nSame :: Two';
+    const result = applyCardDelete(shifted, second);
+    expect(result).toEqual({
+      ok: true,
+      markdown: '\nSame :: One\nMiddle',
+    });
+  });
+
+  it('succeeds without touching unrelated text when a note card is already gone', () => {
+    const card = cardAt('Gone :: Answer', 0);
+    const changed = '# Completely different note\nKeep this line';
+    const result = applyCardDelete(changed, card);
+    expect(result).toEqual({ ok: true, markdown: changed });
+  });
+
+  it('deletes sequential note cards using stale session line numbers', () => {
+    const md = 'First :: One\nSecond :: Two\nThird :: Three';
+    const [first, second] = cardsFromNote(PATH, md);
+    const afterFirst = applyCardDelete(md, first);
+    expect(afterFirst.ok).toBe(true);
+    if (!afterFirst.ok) return;
+    const afterSecond = applyCardDelete(afterFirst.markdown, second);
+    expect(afterSecond).toEqual({ ok: true, markdown: 'Third :: Three' });
+  });
+
+  it('deletes a quiz question even when its heading line shifted', () => {
+    const quiz = [
+      '---',
+      'type: quiz',
+      '---',
+      '',
+      '## Q1 · open',
+      '',
+      'First?',
+      '',
+      '### Answer',
+      '',
+      'One.',
+      '',
+      '## Q2 · open',
+      '',
+      'Second?',
+      '',
+      '### Answer',
+      '',
+      'Two.',
+    ].join('\n');
+    const [q1, q2] = cardsFromQuiz('Quiz.md', quiz);
+    const afterQ1 = applyCardDelete(quiz, q1);
+    expect(afterQ1.ok).toBe(true);
+    if (!afterQ1.ok) return;
+    const afterQ2 = applyCardDelete(afterQ1.markdown, q2);
+    expect(afterQ2.ok).toBe(true);
+    if (!afterQ2.ok) return;
+    expect(afterQ2.markdown).not.toContain('Second?');
   });
 });

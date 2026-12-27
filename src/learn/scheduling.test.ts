@@ -1,12 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { cardsFromNote } from './buildCards';
 import { planMigrations } from './reconcile';
-import { queueCounts, ReviewSession } from './ReviewSession';
+import { declusterBySource, queueCounts, ReviewSession, siblingKey } from './ReviewSession';
 import { ReviewStateStore } from './ReviewStateStore';
 import { Scheduler, State } from './scheduler';
 import type { ReviewSettings } from './types';
 
-const settings: ReviewSettings = { retention: 0.9, newPerDay: 20, maxReviewsPerDay: 200, typeCloze: false, oneClickReview: true };
+const settings: ReviewSettings = { retention: 0.9, newPerDay: 20, maxReviewsPerDay: 200, typeCloze: false, oneClickReview: true, feynmanMode: 'on_demand', dynamicVariants: 'rotate' };
 const MIN = 60_000;
 const DAY = 86_400_000;
 // Midday, so the 4am rollover never lands inside a test.
@@ -124,5 +124,139 @@ describe('reconcile', () => {
     const moved = cardsFromNote('new.md', 'Some question here :: A');
     store.reconcile(moved, T0);
     expect(store.get(moved[0].id)?.path).toBe('new.md');
+  });
+});
+
+describe('sibling burying', () => {
+  it('buries the reverse of a paired ::: card until the next study day', () => {
+    const store = freshStore();
+    const cards = cardsFromNote('bio.md', 'Mitochondria ::: Powerhouse of the cell');
+    expect(cards).toHaveLength(2);
+    expect(siblingKey(cards[0])).toBe(siblingKey(cards[1]));
+
+    const counts = queueCounts(cards, store, settings, T0);
+    expect(counts).toEqual({ newCount: 1, learning: 0, review: 0 });
+
+    const session = new ReviewSession(cards, store, new Scheduler(), settings, T0);
+    expect(session.buriedCount).toBe(1);
+    const first = session.current(T0)!;
+    // Rating Good moves the card itself into learning (10m step); its reverse stays buried.
+    session.rate(first, 'good', T0);
+    expect(session.current(T0)?.id).toBe(first.id);
+    // Graduating the card finishes the session today — the reverse sibling does not appear.
+    session.rate(first, 'good', T0 + 10 * MIN);
+    expect(session.current(T0 + 10 * MIN)).toBeNull();
+
+    // Reopening a session later the same day keeps the reverse sibling buried.
+    const sameDay = new ReviewSession(cards, store, new Scheduler(), settings, T0 + 30 * MIN);
+    expect(sameDay.current(T0 + 30 * MIN)).toBeNull();
+
+    // Next study day (after 4am rollover): the reverse card is unburied and due.
+    const nextDay = T0 + DAY;
+    const tomorrow = new ReviewSession(cards, store, new Scheduler(), settings, nextDay);
+    expect(tomorrow.current(nextDay)?.id).toBe(cards.find((c) => c.id !== first.id)?.id);
+  });
+
+  it('keeps the winning card active in learning after rating Again while burying its sibling', () => {
+    const store = freshStore();
+    const cards = cardsFromNote('bio.md', 'The {{1::mitochondria}} makes {{2::ATP}} and {{3::NADH}}.');
+    expect(cards).toHaveLength(3);
+
+    const session = new ReviewSession(cards, store, new Scheduler(), settings, T0);
+    const first = session.current(T0)!;
+    session.rate(first, 'again', T0);
+
+    // Reopening 2 minutes later: the missed card must stay active, its 2 siblings stay buried.
+    const reopened = new ReviewSession(cards, store, new Scheduler(), settings, T0 + 2 * MIN);
+    expect(reopened.counts(T0 + 2 * MIN)).toEqual({ newCount: 0, learning: 1, review: 0 });
+    expect(reopened.current(T0 + 2 * MIN)?.id).toBe(first.id);
+    expect(reopened.buriedCount).toBe(2);
+  });
+
+  it('buries linked card siblings sharing the same uid', () => {
+    const store = freshStore();
+    const [a] = cardsFromNote('bio.md', 'Front :: Back');
+    const c1 = { ...a, id: 'l1', source: { path: 'bio.md', line: 0, origin: 'linked' as const, uid: 'lc-abc' } };
+    const c2 = { ...a, id: 'l2', front: 'Back', back: 'Front', source: { path: 'bio.md', line: 0, origin: 'linked' as const, uid: 'lc-abc', reverse: true } };
+    const session = new ReviewSession([c1, c2], store, new Scheduler(), settings, T0);
+    expect(session.counts()).toEqual({ newCount: 1, learning: 0, review: 0 });
+    expect(session.buriedCount).toBe(1);
+    session.rate(c1, 'easy', T0);
+    expect(new ReviewSession([c1, c2], store, new Scheduler(), settings, T0 + MIN).current(T0 + MIN)).toBeNull();
+  });
+
+  it('unburies sibling cleanly on undo', () => {
+    const store = freshStore();
+    const cards = cardsFromNote('bio.md', 'A ::: B');
+    const session = new ReviewSession(cards, store, new Scheduler(), settings, T0);
+    const first = session.current(T0)!;
+    session.rate(first, 'good', T0);
+    expect(store.isSiblingBuried(siblingKey(cards[0])!, cards[1].id, T0)).toBe(true);
+    session.undo();
+    expect(store.isSiblingBuried(siblingKey(cards[0])!, cards[1].id, T0)).toBe(false);
+    expect(session.current(T0)?.id).toBe(first.id);
+  });
+
+  it('persists buried siblings across store reload', async () => {
+    const files = new Map<string, string>();
+    const adapter = {
+      read: async (n: string) => files.get(n) ?? null,
+      write: async (n: string, c: string) => { files.set(n, c); },
+      append: async () => {},
+    };
+    const store = new ReviewStateStore('/v', adapter);
+    await store.load();
+    const cards = cardsFromNote('bio.md', 'Term ::: Def');
+    const session = new ReviewSession(cards, store, new Scheduler(), settings, T0);
+    const first = session.current(T0)!;
+    session.rate(first, 'good', T0);
+    store.flush();
+    await store.whenSaved();
+
+    const reloaded = new ReviewStateStore('/v', adapter);
+    await reloaded.load();
+    expect(reloaded.isSiblingBuried(siblingKey(cards[0])!, cards[1].id, T0)).toBe(true);
+    expect(reloaded.isSiblingBuried(siblingKey(cards[0])!, first.id, T0)).toBe(false);
+    expect(reloaded.isSiblingBuried(siblingKey(cards[0])!, cards[1].id, T0 + DAY)).toBe(false);
+  });
+});
+
+describe('anti-clustering', () => {
+  it('spreads cards from different notes so consecutive cards do not share a source', () => {
+    const items = ['A1', 'A2', 'A3', 'B1', 'B2', 'C1'];
+    const ordered = declusterBySource(items, (s) => s[0]);
+    expect(ordered).toHaveLength(items.length);
+    for (let i = 1; i < ordered.length; i += 1) {
+      expect(ordered[i][0]).not.toBe(ordered[i - 1][0]);
+    }
+    // Preserves relative order within each source group.
+    expect(ordered.filter((s) => s.startsWith('A'))).toEqual(['A1', 'A2', 'A3']);
+    expect(ordered.filter((s) => s.startsWith('B'))).toEqual(['B1', 'B2']);
+  });
+
+  it('handles empty, single, and single-source arrays', () => {
+    expect(declusterBySource([], (x) => String(x))).toEqual([]);
+    expect(declusterBySource(['A1'], (s) => s[0])).toEqual(['A1']);
+    expect(declusterBySource(['A1', 'A2', 'A3'], (s) => s[0])).toEqual(['A1', 'A2', 'A3']);
+  });
+
+  it('avoids back-to-back cards from the same note during a ReviewSession', () => {
+    const store = freshStore();
+    const cards = [
+      ...cardsFromNote('alpha.md', 'A1 :: 1\nA2 :: 2\nA3 :: 3'),
+      ...cardsFromNote('beta.md', 'B1 :: 1\nB2 :: 2\nB3 :: 3'),
+      ...cardsFromNote('gamma.md', 'C1 :: 1\nC2 :: 2'),
+    ];
+    const session = new ReviewSession(cards, store, new Scheduler(), settings, T0);
+    const seenPaths: string[] = [];
+    for (let i = 0; i < cards.length; i += 1) {
+      const current = session.current(T0)!;
+      seenPaths.push(current.source.path);
+      session.rate(current, 'easy', T0);
+    }
+    expect(seenPaths).toHaveLength(8);
+    for (let i = 1; i < seenPaths.length; i += 1) {
+      expect(seenPaths[i]).not.toBe(seenPaths[i - 1]);
+    }
   });
 });
