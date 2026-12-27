@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import { settingsStore } from '../settings';
 import { CardIndex } from './CardIndex';
+import { CardVariantStore } from './cardVariants';
 import { LinkedCardStore } from './LinkedCardStore';
 import { queueCounts, type QueueCounts } from './ReviewSession';
 import { ReviewStateStore } from './ReviewStateStore';
@@ -14,6 +15,8 @@ export type ReviewSystem = {
   store: ReviewStateStore;
   /** Cards made in the app, kept in `.vault/cards.json` and linked to notes. */
   linked: LinkedCardStore;
+  /** Cached dynamic card variants, anchored to each real card's id & fingerprint. */
+  variants: CardVariantStore;
   scheduler: Scheduler;
   settings: ReviewSettings;
   /** Every card in the vault that is in review (inactive quiz questions excluded). */
@@ -32,6 +35,7 @@ export function useReviewSystem(root: string | null): ReviewSystem {
   const index = useMemo(() => new CardIndex(), [root]);
   const store = useMemo(() => new ReviewStateStore(root ?? ''), [root]);
   const linked = useMemo(() => new LinkedCardStore(root ?? ''), [root]);
+  const variants = useMemo(() => new CardVariantStore(root ?? ''), [root]);
   const [settings, setSettings] = useState<ReviewSettings>(() => settingsStore.get().review);
   const [minute, setMinute] = useState(() => Math.floor(Date.now() / 60_000));
 
@@ -39,13 +43,14 @@ export function useReviewSystem(root: string | null): ReviewSystem {
 
   useEffect(() => {
     void store.load();
+    void variants.load();
     const flush = () => store.flush();
     window.addEventListener('beforeunload', flush);
     return () => {
       window.removeEventListener('beforeunload', flush);
       store.flush();
     };
-  }, [store]);
+  }, [store, variants]);
 
   // Linked cards feed the index whenever `.vault/cards.json` changes.
   useEffect(() => {
@@ -66,6 +71,7 @@ export function useReviewSystem(root: string | null): ReviewSystem {
   const indexVersion = useSyncExternalStore(index.subscribe, index.getVersion);
   const storeVersion = useSyncExternalStore(store.subscribe, store.getVersion);
   const linkedVersion = useSyncExternalStore(linked.subscribe, linked.getVersion);
+  const variantsVersion = useSyncExternalStore(variants.subscribe, variants.getVersion);
   const scheduler = useMemo(() => new Scheduler(settings.retention), [settings.retention]);
 
   // Re-attach history to edited/moved cards once the whole vault has been read.
@@ -91,10 +97,11 @@ export function useReviewSystem(root: string | null): ReviewSystem {
     index,
     store,
     linked,
+    variants,
     scheduler,
     settings,
     cards,
     due,
-    revision: `${indexVersion}:${storeVersion}:${minute}`,
+    revision: `${indexVersion}:${storeVersion}:${variantsVersion}:${minute}`,
   };
 }

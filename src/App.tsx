@@ -77,6 +77,8 @@ import {
   applyCardDelete,
   applyCardEdit,
   CreateCardsPanel,
+  generateCardVariants,
+  judgeFeynmanAnswer,
   linkedCardEdit,
   pairCards,
   pendingUid,
@@ -93,6 +95,7 @@ import {
   cardsFromNote,
   type CardEdit,
   type Deck,
+  type FeynmanCard,
   type LinkedCardInput,
   type NotePlan,
   type ReviewCard,
@@ -1658,6 +1661,7 @@ export default function App({ accountSlot, onShare }: { accountSlot?: ReactNode;
     const cards = reviewIndex.note(path)?.cards ?? [result.card];
     review.store.rekey(result.migrations, cards);
     reviewRun?.session.rekey(result.migrations, cards);
+    reviewRun?.session.refresh(cards);
     return null;
   };
 
@@ -1681,20 +1685,23 @@ export default function App({ accountSlot, onShare }: { accountSlot?: ReactNode;
     }
     const result = applyCardDelete(markdown, card);
     if (!result.ok) return result.error;
-    if (canUseDiskVault(root)) {
-      try {
-        await VaultService.write(root, path, result.markdown);
-      } catch (error) {
-        return error instanceof Error ? error.message : 'Could not delete the card.';
+    if (result.markdown !== markdown) {
+      if (canUseDiskVault(root)) {
+        try {
+          await VaultService.write(root, path, result.markdown);
+        } catch (error) {
+          return error instanceof Error ? error.message : 'Could not delete the card.';
+        }
+      }
+      setContents((prev) => ({ ...prev, [path]: result.markdown }));
+      if (isOpen) {
+        controller.loadContent(result.markdown);
+        controller.markSaved();
+        setEditorRevision((n) => n + 1);
       }
     }
-    setContents((prev) => ({ ...prev, [path]: result.markdown }));
-    if (isOpen) {
-      controller.loadContent(result.markdown);
-      controller.markSaved();
-      setEditorRevision((n) => n + 1);
-    }
     reviewIndex.update(path, result.markdown);
+    reviewRun?.session.refresh(reviewIndex.note(path)?.cards ?? []);
     return null;
   };
 
@@ -2509,6 +2516,20 @@ export default function App({ accountSlot, onShare }: { accountSlot?: ReactNode;
               scheduler={review.scheduler}
               typeCloze={review.settings.typeCloze}
               oneClickReview={review.settings.oneClickReview}
+              feynmanMode={review.settings.feynmanMode}
+              onChangeFeynmanMode={(feynmanMode) => settingsStore.setReviewSettings({ feynmanMode })}
+              onJudgeFeynman={async (card: FeynmanCard, answer: string) => {
+                const path = card.source.path;
+                const noteContext = path ? await loadNoteBody(path).catch(() => '') : '';
+                return judgeFeynmanAnswer(aiClient, card, answer, { noteContext });
+              }}
+              dynamicVariants={review.settings.dynamicVariants}
+              variantStore={review.variants}
+              onGenerateVariants={async (card) => {
+                const path = card.source.path;
+                const noteContext = path ? await loadNoteBody(path).catch(() => '') : '';
+                return generateCardVariants(aiClient, card, { noteContext });
+              }}
               onExit={() => setReviewRun(null)}
               onOpenSource={openCardSource}
               onEditCard={editCard}

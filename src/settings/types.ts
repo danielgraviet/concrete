@@ -40,6 +40,9 @@ export type QuizGenerationSettings = {
   customRubric: string;
 };
 
+export type FeynmanMode = 'off' | 'on_demand' | 'always';
+export type DynamicVariantsMode = 'off' | 'on_demand' | 'rotate';
+
 export type ReviewSettings = {
   /** FSRS target probability of recall when a card comes due (0.7–0.97). */
   retention: number;
@@ -49,6 +52,10 @@ export type ReviewSettings = {
   typeCloze: boolean;
   /** Check single-select MCQs in one click and auto-advance with a smart-inferred rating. */
   oneClickReview: boolean;
+  /** Feynman free-response mode for basic & cloze cards. */
+  feynmanMode: FeynmanMode;
+  /** Rotate generated dynamic card variants while always keeping the real card. */
+  dynamicVariants: DynamicVariantsMode;
 };
 
 export type AppSettings = {
@@ -95,6 +102,8 @@ export const DEFAULT_REVIEW_SETTINGS: ReviewSettings = {
   maxReviewsPerDay: 200,
   typeCloze: false,
   oneClickReview: true,
+  feynmanMode: 'on_demand',
+  dynamicVariants: 'rotate',
 };
 
 export const DEFAULT_SETTINGS: AppSettings = {
@@ -165,6 +174,14 @@ function clampNumber(value: unknown, min: number, max: number, fallback: number)
   return Math.max(min, Math.min(max, n));
 }
 
+export function isFeynmanMode(value: unknown): value is FeynmanMode {
+  return value === 'off' || value === 'on_demand' || value === 'always';
+}
+
+export function isDynamicVariantsMode(value: unknown): value is DynamicVariantsMode {
+  return value === 'off' || value === 'on_demand' || value === 'rotate';
+}
+
 export function resolveReviewSettings(value: unknown): ReviewSettings {
   const raw = value && typeof value === 'object' ? (value as Partial<ReviewSettings>) : {};
   return {
@@ -174,6 +191,10 @@ export function resolveReviewSettings(value: unknown): ReviewSettings {
     typeCloze: typeof raw.typeCloze === 'boolean' ? raw.typeCloze : DEFAULT_REVIEW_SETTINGS.typeCloze,
     oneClickReview:
       typeof raw.oneClickReview === 'boolean' ? raw.oneClickReview : DEFAULT_REVIEW_SETTINGS.oneClickReview,
+    feynmanMode: isFeynmanMode(raw.feynmanMode) ? raw.feynmanMode : DEFAULT_REVIEW_SETTINGS.feynmanMode,
+    dynamicVariants: isDynamicVariantsMode(raw.dynamicVariants)
+      ? raw.dynamicVariants
+      : DEFAULT_REVIEW_SETTINGS.dynamicVariants,
   };
 }
 

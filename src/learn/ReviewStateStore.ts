@@ -26,6 +26,13 @@ function coerceGlobals(file: SrsFile, raw: unknown): void {
   if (isObject(raw.days)) file.days = raw.days as SrsFile['days'];
   if (isObject(raw.quizzes)) file.quizzes = raw.quizzes as SrsFile['quizzes'];
   if (typeof raw.quizSyncAt === 'number') file.quizSyncAt = raw.quizSyncAt;
+  if (isObject(raw.buried) && typeof raw.buried.day === 'string' && isObject(raw.buried.byKey)) {
+    const byKey: Record<string, string> = {};
+    for (const [k, v] of Object.entries(raw.buried.byKey)) {
+      if (typeof v === 'string') byKey[k] = v;
+    }
+    file.buried = { day: raw.buried.day, byKey };
+  }
 }
 
 /** A v1 file (`.vault/srs.json`). */
@@ -43,11 +50,18 @@ type Manifest = {
   days: SrsFile['days'];
   quizzes: SrsFile['quizzes'];
   quizSyncAt: number;
+  buried?: SrsFile['buried'];
 };
 
 type ShardFile = { version: 2; shard: number; cards: SrsFile['cards'] };
 
-type Undo = { id: string; before: StoredCard | undefined; day: string; dayBefore: DayStats | undefined };
+type Undo = {
+  id: string;
+  before: StoredCard | undefined;
+  day: string;
+  dayBefore: DayStats | undefined;
+  buriedBefore: { day: string; byKey: Record<string, string> } | undefined;
+};
 
 /**
  * Access to `.vault/` data files by name: the vault data API (desktop disk or
@@ -175,6 +189,23 @@ export class ReviewStateStore {
     return this.data.cards[id];
   }
 
+  isSiblingBuried(key: string, cardId: string, now: number): boolean {
+    const buried = this.data.buried;
+    if (!buried || buried.day !== studyDay(now)) return false;
+    const winner = buried.byKey[key];
+    return winner !== undefined && winner !== cardId;
+  }
+
+  /** Bury other siblings of `cardId` sharing `key` until the next study day rollover (4am). */
+  burySibling(key: string, cardId: string, now: number): void {
+    const day = studyDay(now);
+    const current = this.data.buried?.day === day ? this.data.buried.byKey : {};
+    if (current[key] === cardId) return;
+    this.data.buried = { day, byKey: { ...current, [key]: cardId } };
+    this.manifestDirty = true;
+    this.changed();
+  }
+
   today(now: number): DayStats {
     return this.data.days[studyDay(now)] ?? { newSeen: 0, reviews: 0, again: 0 };
   }
@@ -235,7 +266,16 @@ export class ReviewStateStore {
     const before = this.data.cards[card.id];
     const day = studyDay(now);
     const dayBefore = this.data.days[day];
-    this.undoStack.push({ id: card.id, before: before ? structuredClone(before) : undefined, day, dayBefore: dayBefore ? { ...dayBefore } : undefined });
+    const buriedBefore = this.data.buried
+      ? { day: this.data.buried.day, byKey: { ...this.data.buried.byKey } }
+      : undefined;
+    this.undoStack.push({
+      id: card.id,
+      before: before ? structuredClone(before) : undefined,
+      day,
+      dayBefore: dayBefore ? { ...dayBefore } : undefined,
+      buriedBefore,
+    });
     if (this.undoStack.length > 50) this.undoStack.shift();
 
     const wasNew = !before?.sched || before.sched.state === 0;
@@ -295,6 +335,8 @@ export class ReviewStateStore {
     else this.drop(last.id);
     if (last.dayBefore) this.data.days[last.day] = last.dayBefore;
     else delete this.data.days[last.day];
+    if (last.buriedBefore) this.data.buried = last.buriedBefore;
+    else delete this.data.buried;
     this.manifestDirty = true;
     this.changed();
     return last.id;
@@ -317,6 +359,17 @@ export class ReviewStateStore {
     });
     const renamed = new Map(moves.map(({ from, to }) => [from, to]));
     for (const undo of this.undoStack) undo.id = renamed.get(undo.id) ?? undo.id;
+    if (this.data.buried) {
+      let touched = false;
+      for (const [key, winner] of Object.entries(this.data.buried.byKey)) {
+        const nextWinner = renamed.get(winner);
+        if (nextWinner) {
+          this.data.buried.byKey[key] = nextWinner;
+          touched = true;
+        }
+      }
+      if (touched) this.manifestDirty = true;
+    }
     this.changed();
   }
 
@@ -542,6 +595,7 @@ export class ReviewStateStore {
       days: this.data.days,
       quizzes: this.data.quizzes,
       quizSyncAt: this.data.quizSyncAt,
+      ...(this.data.buried && Object.keys(this.data.buried.byKey).length > 0 ? { buried: this.data.buried } : {}),
     };
     const manifestText = writeManifest ? JSON.stringify(manifest) : '';
 

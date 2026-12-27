@@ -2,7 +2,7 @@ import { parseQuizMarkdown } from '../quiz/parseQuizMarkdown';
 import { serializeQuestion } from '../quiz/serializeQuizMarkdown';
 import type { McqQuestion, QuizQuestion } from '../quiz/types';
 import { cardsFromNote, cardsFromQuiz, quizHeadingLines, quizQuestionDraft } from './buildCards';
-import { cardFingerprint } from './cardId';
+import { cardFingerprint, normalizeCardText } from './cardId';
 import { cleanLinkedInput, linkedInputProblem, type LinkedCard, type LinkedCardInput } from './LinkedCards';
 import { parseNoteCardSpans, serializeNoteMcq, type NoteCardSpan, type ParsedMcqOption } from './parseNoteCards';
 import type { Migration } from './reconcile';
@@ -60,23 +60,43 @@ function quizSectionEnd(lines: string[], start: number): number {
   return lines.length;
 }
 
+function findQuizQuestionLine(markdown: string, card: ReviewCard): number | null {
+  if (card.source.origin !== 'quiz') return null;
+  let questions: QuizQuestion[];
+  try {
+    questions = parseQuizMarkdown(markdown).questions;
+  } catch {
+    return null;
+  }
+  const headingLines = quizHeadingLines(markdown);
+  const targetFp = cardFingerprint(card);
+  const matches: number[] = [];
+  questions.forEach((question, index) => {
+    const line = headingLines[index];
+    if (line === undefined) return;
+    const draft = quizQuestionDraft(question, card.source.path, line);
+    if (draft && cardFingerprint(draft) === targetFp) matches.push(line);
+  });
+  if (matches.length === 0) return null;
+  if (matches.includes(card.source.line)) return card.source.line;
+  return matches.sort((a, b) => Math.abs(a - card.source.line) - Math.abs(b - card.source.line))[0];
+}
+
 /** Remove one card from its note or quiz source. */
 export function applyCardDelete(markdown: string, card: ReviewCard): CardDeleteResult {
   const newline = markdown.includes('\r\n') ? '\r\n' : '\n';
-  const lines = markdown.split(/\r?\n/);
+  const lines = markdown.replace(/\r\n?/g, '\n').split('\n');
   if (card.source.origin === 'quiz') {
-    if (!quizQuestionForCard(markdown, card)) {
-      return { ok: false, error: 'The quiz changed since this card was loaded. Open it to delete the question.' };
-    }
-    const end = quizSectionEnd(lines, card.source.line);
-    let start = card.source.line;
+    const start = findQuizQuestionLine(markdown, card);
+    if (start === null) return { ok: true, markdown };
+    const end = quizSectionEnd(lines, start);
     let finish = end;
     if (finish < lines.length && lines[finish] === '') finish += 1;
     return { ok: true, markdown: [...lines.slice(0, start), ...lines.slice(finish)].join(newline) };
   }
 
-  const span = parseNoteCardSpans(markdown).find((candidate) => spanMatches(candidate, card));
-  if (!span) return { ok: false, error: 'The note changed since this card was loaded. Open it to delete the card.' };
+  const span = findNoteCardSpan(markdown, card);
+  if (!span) return { ok: true, markdown };
   return { ok: true, markdown: [...lines.slice(0, span.line), ...lines.slice(span.end)].join(newline) };
 }
 
@@ -161,8 +181,8 @@ function applyQuizEdit(markdown: string, card: ReviewCard, edited: QuizQuestion)
   return { ok: true, markdown: next, card: after[oldIndex], migrations };
 }
 
-function spanMatches(span: NoteCardSpan, card: ReviewCard): boolean {
-  if (span.line !== card.source.line || span.kind !== card.kind) return false;
+function spanMatchesFingerprint(span: NoteCardSpan, card: ReviewCard): boolean {
+  if (span.kind !== card.kind) return false;
   if (span.kind === 'basic') {
     return cardFingerprint({ kind: 'basic', front: span.front, back: span.back, source: card.source }) === cardFingerprint(card);
   }
@@ -180,6 +200,40 @@ function spanMatches(span: NoteCardSpan, card: ReviewCard): boolean {
     })),
   };
   return cardFingerprint({ kind: 'mcq', question, source: card.source }) === cardFingerprint(card);
+}
+
+function spanMatches(span: NoteCardSpan, card: ReviewCard): boolean {
+  return span.line === card.source.line && spanMatchesFingerprint(span, card);
+}
+
+function spanMatchesFullContent(span: NoteCardSpan, card: ReviewCard): boolean {
+  if (!spanMatchesFingerprint(span, card)) return false;
+  if (span.kind === 'basic' && card.kind === 'basic') {
+    return normalizeCardText(span.back) === normalizeCardText(card.back);
+  }
+  if (span.kind === 'mcq' && card.kind === 'mcq') {
+    return (
+      span.options.length === card.question.options.length &&
+      span.options.every(
+        (option, index) =>
+          option.correct === card.question.options[index].correct &&
+          normalizeCardText(option.text) === normalizeCardText(card.question.options[index].text),
+      )
+    );
+  }
+  return true;
+}
+
+function findNoteCardSpan(markdown: string, card: ReviewCard): NoteCardSpan | undefined {
+  const spans = parseNoteCardSpans(markdown);
+  const exact = spans.find((candidate) => spanMatches(candidate, card));
+  if (exact) return exact;
+  const byDistance = (a: NoteCardSpan, b: NoteCardSpan) =>
+    Math.abs(a.line - card.source.line) - Math.abs(b.line - card.source.line);
+  const fullMatches = spans.filter((candidate) => spanMatchesFullContent(candidate, card)).sort(byDistance);
+  if (fullMatches.length > 0) return fullMatches[0];
+  const fpMatches = spans.filter((candidate) => spanMatchesFingerprint(candidate, card)).sort(byDistance);
+  return fpMatches[0];
 }
 
 function basicLines(prefix: string, front: string, back: string, span: NoteCardSpan): string[] {
