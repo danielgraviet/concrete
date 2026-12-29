@@ -134,6 +134,11 @@
   from{background-position:200% 0}
   to{background-position:-200% 0}
 }
+@media (prefers-reduced-motion: reduce){
+  .um-spin{animation:um-soft-fade 2s ease-in-out infinite}
+  .um-tile-skel{animation:none}
+}
+@keyframes um-soft-fade{0%,100%{opacity:.3}50%{opacity:1}}
 
 .um-card{
   background:var(--mv-surface);

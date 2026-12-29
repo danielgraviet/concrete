@@ -3979,7 +3979,11 @@ div[class*="selectContainer"] [class*="selectItem"][data-state="checked"]{
   .streak-flame-ember, .streak-flame-smoke, .rank-badge-twinkle { display: none; }
   .rank-up-half, .rank-up-crack, .rank-up-burst, .rank-up-shard { display: none; }
   .rank-up-new { opacity: 1; transform: none; }
+  .mv-toast-spin, .new-quiz-spinner { animation: mv-soft-fade 2s ease-in-out infinite; }
+  .new-badge.grading { animation: none; }
+  .study-chat-thinking span { animation: mv-soft-fade 2s ease-in-out infinite; }
 }
+@keyframes mv-soft-fade { 0%, 100% { opacity: .3; } 50% { opacity: 1; } }
 .vault-home-recents {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
