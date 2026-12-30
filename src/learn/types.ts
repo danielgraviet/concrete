@@ -83,6 +83,8 @@ export type ReviewMetrics = {
   inferred?: Rating;
   /** True when the learner chose a different rating than the inferred/suggested one. */
   overridden?: boolean;
+  /** This review used a generated alternative to the original wording. */
+  variant?: boolean;
   /** FSRS recall probability estimate right before this review (0..1). */
   retrievability?: number;
   /** Selection changes or cloze edits/backspaces before checking. */
@@ -102,6 +104,17 @@ export type CardMetrics = {
   overrides?: number;
 };
 
+/** Evidence and cadence for occasional automatic variations. */
+export type VariantProgress = {
+  /** Successful study days since the last difficult or missed answer, capped at two. */
+  successfulDays: number;
+  lastSuccessDay?: string;
+  /** Successful original reviews since the last variant, capped at two. */
+  originalReviews: number;
+  /** Total variants shown, used to cycle through cached alternatives. */
+  shown: number;
+};
+
 export type StoredCard = {
   /** Missing until the card is first reviewed (or enrolled from a quiz). */
   sched?: SchedState;
@@ -115,6 +128,7 @@ export type StoredCard = {
   orphanedAt?: number;
   /** Compact per-card review telemetry (latency EMA, objective accuracy, overrides). */
   stats?: CardMetrics;
+  variants?: VariantProgress;
 };
 
 export type DayStats = { newSeen: number; reviews: number; again: number };

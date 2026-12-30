@@ -1,6 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
 import { AiClient, type AiProvider } from '../ai';
 import { resolveReviewSettings } from '../settings/types';
+import { newSched, State } from './scheduler';
+import type { StoredCard } from './types';
 import { cardsFromNote } from './buildCards';
 import {
   buildVariantsPrompt,
@@ -121,7 +123,7 @@ describe('cardVariants parsing & validation', () => {
 });
 
 describe('CardVariantStore persistence & rotation', () => {
-  it('always shows original card first (reps=0), then rotates variants and original', () => {
+  it('uses cached alternatives only when the progress cadence allows one', () => {
     const { adapter } = memoryAdapter();
     const store = new CardVariantStore('/v', adapter);
     const variants = parseVariantsReply(
@@ -136,13 +138,22 @@ describe('CardVariantStore persistence & rotation', () => {
     );
     store.set(basicCard, variants);
 
-    expect(store.pickStartIndex(basicCard, 0, 'rotate')).toBe(0);
-    expect(store.pickStartIndex(basicCard, 1, 'rotate')).toBe(1);
-    expect(store.pickStartIndex(basicCard, 2, 'rotate')).toBe(2);
-    expect(store.pickStartIndex(basicCard, 3, 'rotate')).toBe(3);
-    expect(store.pickStartIndex(basicCard, 4, 'rotate')).toBe(0);
-    expect(store.pickStartIndex(basicCard, 2, 'on_demand')).toBe(0);
-    expect(store.pickStartIndex(basicCard, 2, 'off')).toBe(0);
+    const progress: StoredCard = {
+      path: 'os.md', kind: 'basic', fp: 'test',
+      sched: { ...newSched(0), state: State.Review, reps: 4, stability: 5 },
+      variants: { successfulDays: 2, originalReviews: 2, shown: 0 },
+    };
+    expect(store.pickStartIndex(basicCard, undefined, 'rotate')).toBe(0);
+    expect(store.pickStartIndex(basicCard, progress, 'rotate')).toBe(1);
+    progress.variants!.shown = 1;
+    expect(store.pickStartIndex(basicCard, progress, 'rotate')).toBe(2);
+    progress.variants!.shown = 3;
+    expect(store.pickStartIndex(basicCard, progress, 'rotate')).toBe(1);
+    progress.variants!.originalReviews = 1;
+    expect(store.pickStartIndex(basicCard, progress, 'rotate')).toBe(0);
+    progress.variants!.originalReviews = 2;
+    expect(store.pickStartIndex(basicCard, progress, 'off')).toBe(0);
+    expect(store.pickStartIndex({ ...basicCard, id: 'uncached' }, progress, 'rotate')).toBe(0);
   });
 
   it('persists variants across reload and invalidates them when the real card changes', async () => {
@@ -199,7 +210,8 @@ describe('generateCardVariants (e2e)', () => {
 
   it('resolves dynamicVariants setting safely', () => {
     expect(resolveReviewSettings({}).dynamicVariants).toBe('rotate');
-    expect(resolveReviewSettings({ dynamicVariants: 'on_demand' }).dynamicVariants).toBe('on_demand');
+    // Retire the old manual mode without leaving users with inactive variants.
+    expect(resolveReviewSettings({ dynamicVariants: 'on_demand' }).dynamicVariants).toBe('rotate');
     expect(resolveReviewSettings({ dynamicVariants: 'off' }).dynamicVariants).toBe('off');
     expect(resolveReviewSettings({ dynamicVariants: 'invalid' }).dynamicVariants).toBe('rotate');
   });
