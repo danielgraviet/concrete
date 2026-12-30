@@ -10,7 +10,8 @@ import type { DynamicVariantsMode } from '../settings/types';
 import { clozeAnswer } from './CardFace';
 import { cardFingerprint, normalizeCardText } from './cardId';
 import { clozeDisplaySegments } from './parseNoteCards';
-import type { ReviewCard } from './types';
+import type { ReviewCard, StoredCard } from './types';
+import { automaticVariantIndex } from './automaticVariants';
 
 export const VARIANTS_FILE = '.vault/card-variants.json';
 
@@ -378,16 +379,10 @@ export class CardVariantStore {
     this.persist();
   }
 
-  /**
-   * Deterministically pick the starting face index for a card showing:
-   * `0` = real original card, `1..N` = variant `i - 1`.
-   * New cards (`reps === 0`) always show the real card first.
-   */
-  pickStartIndex(card: ReviewCard, reps: number, mode: DynamicVariantsMode): number {
+  /** 0 = original; an alternative appears at most once every three successful reviews. */
+  pickStartIndex(card: ReviewCard, progress: StoredCard | undefined, mode: DynamicVariantsMode): number {
     if (mode !== 'rotate') return 0;
-    const variants = this.get(card);
-    if (variants.length === 0 || reps <= 0) return 0;
-    return reps % (variants.length + 1);
+    return automaticVariantIndex(progress, this.get(card).length);
   }
 
   whenSaved(): Promise<void> {

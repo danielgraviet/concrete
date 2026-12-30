@@ -508,13 +508,12 @@ export function SettingsPanel({
         <Select.Root
           value={settings.review.dynamicVariants}
           onValueChange={(value) =>
-            store.setReviewSettings({ dynamicVariants: value as 'off' | 'on_demand' | 'rotate' })
+            store.setReviewSettings({ dynamicVariants: value as 'off' | 'rotate' })
           }
         >
           <Select.Trigger />
           <Select.Content>
-            <Select.Item value="rotate">Rotate saved variants (keeps original)</Select.Item>
-            <Select.Item value="on_demand">On demand only (press V to vary)</Select.Item>
+            <Select.Item value="rotate">Automatic (occasional)</Select.Item>
             <Select.Item value="off">Off</Select.Item>
           </Select.Content>
         </Select.Root>

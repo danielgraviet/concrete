@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Button, IconButton } from '@radix-ui/themes';
-import { CheckIcon, CopyIcon, Cross1Icon, ExternalLinkIcon, Pencil1Icon, ResetIcon } from '@radix-ui/react-icons';
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { Button, DropdownMenu, IconButton } from '@radix-ui/themes';
+import { Cross1Icon, DotsHorizontalIcon, ExternalLinkIcon, ResetIcon } from '@radix-ui/react-icons';
 import type { QuizQuestion } from '../quiz/types';
 import { noteTitle } from '../vault/fileTree';
 import { AUTO_ADVANCE_MS, cardWordCount, inferRating } from './autoRate';
@@ -9,6 +9,9 @@ import { CardFace, isCardCorrect, mcqOptions as shuffledMcqOptions, suggestedRat
 import { clozeDisplaySegments } from './parseNoteCards';
 import { canEditCard, type CardEdit } from './editCard';
 import { variantAsReviewCard, type CardVariant, type CardVariantStore } from './cardVariants';
+import { readyForAutomaticVariant } from './automaticVariants';
+import { FeynmanFeedback } from './FeynmanFeedback';
+import { cardFingerprint } from './cardId';
 import { isFeynmanCard, type FeynmanCard, type FeynmanGrade } from './feynmanJudge';
 import type { DynamicVariantsMode, FeynmanMode } from '../settings/types';
 import type { ReviewSession } from './ReviewSession';
@@ -117,8 +120,12 @@ export function ReviewView({
   const [feynmanGrade, setFeynmanGrade] = useState<FeynmanGrade | null>(null);
   const [feynmanError, setFeynmanError] = useState<string | null>(null);
   const [variantChoice, setVariantChoice] = useState<{ key: string; index: number } | null>(null);
-  const [generatingVariants, setGeneratingVariants] = useState(false);
-  const [variantError, setVariantError] = useState<string | null>(null);
+  const automaticAttempts = useRef(new Set<string>());
+  const variantVersion = useSyncExternalStore(
+    variantStore?.subscribe ?? (() => () => {}),
+    variantStore?.getVersion ?? (() => 0),
+    () => 0,
+  );
   const card = session.current(now);
   const counts = session.counts(now);
   const total = session.reviewed + counts.newCount + counts.learning + counts.review;
@@ -129,12 +136,17 @@ export function ReviewView({
   const savedVariants = useMemo(
     () => (card && variantStore ? variantStore.get(card) : []),
     // eslint-disable-next-line react-hooks/exhaustive-deps -- variantStore.version updates on save
-    [card, variantStore, variantStore?.version],
+    [card, variantStore, variantVersion],
   );
-  const defaultVariantIndex =
-    card && variantStore
-      ? variantStore.pickStartIndex(card, store.get(card.id)?.sched?.reps ?? 0, dynamicVariants)
-      : 0;
+  // Freeze the starting choice for this showing: a background result must never
+  // replace the prompt while the learner is reading or writing an answer.
+  const defaultVariantIndex = useMemo(
+    () => card && variantStore && readyForAutomaticVariant(store.get(card.id))
+      ? variantStore.pickStartIndex(card, store.get(card.id), dynamicVariants)
+      : 0,
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- cache changes apply on the next showing
+    [cardKey, card, variantStore, store, dynamicVariants],
+  );
   const rawVariantIndex = variantChoice?.key === cardKey ? variantChoice.index : defaultVariantIndex;
   const activeVariantIndex = rawVariantIndex >= 1 && rawVariantIndex <= savedVariants.length ? rawVariantIndex : 0;
   const activeVariant = activeVariantIndex > 0 ? savedVariants[activeVariantIndex - 1] : null;
@@ -143,7 +155,6 @@ export function ReviewView({
     [card, activeVariant],
   );
   const editable = card ? canEditCard(card) : false;
-  const variantsAvailable = Boolean(card && variantStore && onGenerateVariants && dynamicVariants !== 'off');
   const feynmanAvailable = Boolean(activeCard && onJudgeFeynman && feynmanMode !== 'off' && isFeynmanCard(activeCard));
   const showFeynmanInput = Boolean(
     feynmanAvailable && !face.revealed && !editing && (feynmanOpen || feynmanMode === 'always'),
@@ -191,8 +202,6 @@ export function ReviewView({
       setFeynmanGrading(false);
       setFeynmanGrade(null);
       setFeynmanError(null);
-      setGeneratingVariants(false);
-      setVariantError(null);
     }
 
     const pause = () => {
@@ -268,6 +277,7 @@ export function ReviewView({
       };
       const metrics: ReviewMetrics = {
         ...baseMetrics,
+        variant: Boolean(activeVariant),
         ...(meta?.inferred ? { overridden: rating !== meta.inferred } : {}),
       };
       const at = Date.now();
@@ -283,7 +293,7 @@ export function ReviewView({
       setFace(freshFace());
       setNow(at);
     },
-    [activeCard, activeVariant?.style, cancelAutoAdvance, card, cardKey, freezeTiming, revealMeta, session],
+    [activeCard, activeVariant, cancelAutoAdvance, card, cardKey, freezeTiming, revealMeta, session],
   );
   commitRef.current = commitRating;
 
@@ -426,7 +436,6 @@ export function ReviewView({
     (nextIndex: number) => {
       cancelAutoAdvance();
       setVariantChoice({ key: cardKey, index: nextIndex });
-      setVariantError(null);
       setRevealMeta(null);
       setFeynmanGrade(null);
       setFeynmanError(null);
@@ -437,53 +446,19 @@ export function ReviewView({
     [cancelAutoAdvance, cardKey],
   );
 
-  const cycleOrGenerateVariants = useCallback(async () => {
-    if (!card || !variantStore || !onGenerateVariants || generatingVariants) return;
-    if (savedVariants.length > 0) {
-      selectVariantIndex((activeVariantIndex + 1) % (savedVariants.length + 1));
-      return;
-    }
-    const submittedKey = cardKey;
-    setGeneratingVariants(true);
-    setVariantError(null);
-    try {
-      const next = await onGenerateVariants(card);
-      if (activeCardKeyRef.current !== submittedKey) return;
-      if (next.length === 0) {
-        setVariantError('Could not generate distinct variants right now — showing your original card.');
-        return;
-      }
-      variantStore.set(card, next);
-      selectVariantIndex(1);
-    } catch (error) {
-      if (activeCardKeyRef.current !== submittedKey) return;
-      setVariantError(error instanceof Error ? error.message : 'Could not generate variants.');
-    } finally {
-      if (activeCardKeyRef.current === submittedKey) setGeneratingVariants(false);
-    }
-  }, [activeVariantIndex, card, cardKey, generatingVariants, onGenerateVariants, savedVariants.length, selectVariantIndex, variantStore]);
-
-  const regenerateVariants = useCallback(async () => {
-    if (!card || !variantStore || !onGenerateVariants || generatingVariants) return;
-    const submittedKey = cardKey;
-    setGeneratingVariants(true);
-    setVariantError(null);
-    try {
-      const next = await onGenerateVariants(card);
-      if (activeCardKeyRef.current !== submittedKey) return;
-      if (next.length === 0) {
-        setVariantError('Could not generate new variants — keeping the current ones.');
-        return;
-      }
-      variantStore.set(card, next);
-      selectVariantIndex(1);
-    } catch (error) {
-      if (activeCardKeyRef.current !== submittedKey) return;
-      setVariantError(error instanceof Error ? error.message : 'Could not regenerate variants.');
-    } finally {
-      if (activeCardKeyRef.current === submittedKey) setGeneratingVariants(false);
-    }
-  }, [card, cardKey, generatingVariants, onGenerateVariants, selectVariantIndex, variantStore]);
+  useEffect(() => {
+    if (!card || !variantStore || !onGenerateVariants || dynamicVariants !== 'rotate'
+      || !variantStore.isLoaded || savedVariants.length > 0 || !readyForAutomaticVariant(store.get(card.id))) return;
+    const attemptKey = `${card.id}:${cardFingerprint(card)}`;
+    if (automaticAttempts.current.has(attemptKey)) return;
+    automaticAttempts.current.add(attemptKey);
+    // Cache for later reviews, even if the learner moves on before generation finishes.
+    void onGenerateVariants(card).then((variants) => {
+      if (variants.length > 0) variantStore.set(card, variants);
+    }).catch(() => {
+      // Keep the original on provider failure; retry in a later session.
+    });
+  }, [card, cardKey, dynamicVariants, onGenerateVariants, savedVariants.length, store, variantStore, variantVersion]);
 
   const startEdit = useCallback(() => {
     cancelAutoAdvance();
@@ -542,7 +517,9 @@ export function ReviewView({
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       // The editor handles its own keys (Esc cancels the edit, not the review).
-      if (editing) return;
+      if (editing || event.defaultPrevented) return;
+      if (event.target instanceof Element && event.target.closest('[role="menu"], [role="dialog"]')) return;
+      if (event.target instanceof Element && event.target.closest('button, summary') && [' ', 'Enter'].includes(event.key)) return;
       if (event.metaKey || event.ctrlKey || event.altKey) {
         if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'z') {
           event.preventDefault();
@@ -571,11 +548,6 @@ export function ReviewView({
       if (key === 'e') {
         event.preventDefault();
         startEdit();
-        return;
-      }
-      if (key === 'v' && variantsAvailable) {
-        event.preventDefault();
-        void cycleOrGenerateVariants();
         return;
       }
       if (!face.revealed && key === 'f' && feynmanAvailable && feynmanMode === 'on_demand') {
@@ -613,7 +585,7 @@ export function ReviewView({
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [activeCard, card, cycleOrGenerateVariants, editing, exitReview, face, feynmanAvailable, feynmanMode, mcqOptions, openSource, rate, reveal, revealMeta?.inferred, startEdit, toggleOption, typeCloze, undo, variantsAvailable]);
+  }, [activeCard, card, editing, exitReview, face, feynmanAvailable, feynmanMode, mcqOptions, openSource, rate, reveal, revealMeta?.inferred, startEdit, toggleOption, typeCloze, undo]);
 
   const queue = card ? session.queueOf(card.id) : null;
   const suggested = activeCard && face.revealed ? (revealMeta?.inferred ?? suggestedRating(activeCard, face, typeCloze)) : null;
@@ -630,27 +602,31 @@ export function ReviewView({
           </span>
         </div>
         <div className="srs-review-tools">
-          {onChangeFeynmanMode && onJudgeFeynman ? (
-            <button
-              type="button"
-              className={`srs-mode-pill srs-header-toggle ${feynmanMode === 'always' ? 'active' : ''}`}
-              aria-pressed={feynmanMode === 'always'}
-              title={
-                feynmanMode === 'always'
-                  ? 'Feynman teaching mode is ON for basic & cloze cards (click to turn off)'
-                  : feynmanMode === 'off'
-                    ? 'Feynman teaching mode is OFF (click to turn on)'
-                    : 'Feynman teaching mode is on demand via F (click to turn always on)'
-              }
-              onClick={() => {
-                const next: FeynmanMode = feynmanMode === 'always' ? 'off' : 'always';
-                onChangeFeynmanMode(next);
-                if (next === 'off') setFeynmanOpen(false);
-              }}
-            >
-              {feynmanMode === 'always' ? 'Feynman: On' : feynmanMode === 'off' ? 'Feynman: Off' : 'Feynman: F'}
-            </button>
-          ) : null}
+          <DropdownMenu.Root>
+            <DropdownMenu.Trigger>
+              <IconButton size="1" variant="ghost" color="gray" aria-label="Review options"><DotsHorizontalIcon /></IconButton>
+            </DropdownMenu.Trigger>
+            <DropdownMenu.Content>
+              {card ? <DropdownMenu.Item onSelect={() => void copyCard()}>{copied ? 'Copied' : 'Copy card'}</DropdownMenu.Item> : null}
+              {editable && !editing ? <DropdownMenu.Item onSelect={startEdit}>Edit original card</DropdownMenu.Item> : null}
+              {activeVariant ? <DropdownMenu.Item onSelect={() => selectVariantIndex(0)}>Show original card</DropdownMenu.Item> : null}
+              {onChangeFeynmanMode && onJudgeFeynman ? (
+                <DropdownMenu.Sub>
+                  <DropdownMenu.SubTrigger>Feynman mode</DropdownMenu.SubTrigger>
+                  <DropdownMenu.SubContent>
+                    <DropdownMenu.RadioGroup value={feynmanMode} onValueChange={(mode) => {
+                      onChangeFeynmanMode(mode as FeynmanMode);
+                      if (mode === 'off') setFeynmanOpen(false);
+                    }}>
+                      <DropdownMenu.RadioItem value="on_demand">On demand</DropdownMenu.RadioItem>
+                      <DropdownMenu.RadioItem value="always">Always on</DropdownMenu.RadioItem>
+                      <DropdownMenu.RadioItem value="off">Off</DropdownMenu.RadioItem>
+                    </DropdownMenu.RadioGroup>
+                  </DropdownMenu.SubContent>
+                </DropdownMenu.Sub>
+              ) : null}
+            </DropdownMenu.Content>
+          </DropdownMenu.Root>
           <IconButton size="1" variant="ghost" color="gray" aria-label="Undo last rating (U)" title="Undo (U)" disabled={!session.canUndo()} onClick={undo}>
             <ResetIcon />
           </IconButton>
@@ -672,27 +648,6 @@ export function ReviewView({
               </button> : <span className="srs-source">{card.source.folder || 'Unsorted'}</span>}
               <span className="srs-card-meta-right">
                 <span className="srs-kind">{(activeCard ?? card).kind === 'mcq' ? 'multiple choice' : (activeCard ?? card).kind}</span>
-                {variantsAvailable && !editing ? (
-                  <button
-                    type="button"
-                    className={`srs-mode-pill ${activeVariant ? 'active' : ''}`}
-                    disabled={generatingVariants}
-                    title={
-                      savedVariants.length > 0
-                        ? 'Switch between original card and variants (V)'
-                        : 'Generate dynamic variants while keeping your original card (V)'
-                    }
-                    onClick={() => void cycleOrGenerateVariants()}
-                  >
-                    {generatingVariants
-                      ? 'Varying…'
-                      : activeVariant
-                        ? `Variant ${activeVariantIndex}/${savedVariants.length}`
-                        : savedVariants.length > 0
-                          ? `Original (${savedVariants.length} var)`
-                          : 'Vary'}
-                  </button>
-                ) : null}
                 {feynmanAvailable && !face.revealed && !editing && feynmanMode === 'on_demand' ? (
                   <button
                     type="button"
@@ -703,43 +658,15 @@ export function ReviewView({
                     Explain
                   </button>
                 ) : null}
-                <button type="button" className="srs-edit" aria-label={copied ? 'Copied card text' : 'Copy card text'} title={copied ? 'Copied' : 'Copy card text'} onClick={() => void copyCard()}>
-                  {copied ? <CheckIcon width={13} height={13} /> : <CopyIcon width={13} height={13} />}
-                </button>
-                {editable && !editing ? (
-                  <button type="button" className="srs-edit" aria-label="Edit card (E)" title="Edit card (E)" onClick={startEdit}>
-                    <Pencil1Icon width={13} height={13} />
-                  </button>
-                ) : null}
               </span>
             </div>
-            {activeVariant && !editing ? (
-              <div className="srs-variant-banner">
-                <span className="srs-variant-tag">Variant · {activeVariant.style}</span>
-                <span>
-                  <button type="button" className="srs-variant-link" onClick={() => selectVariantIndex(0)}>
-                    Show original
-                  </button>
-                  {' · '}
-                  <button
-                    type="button"
-                    className="srs-variant-link"
-                    disabled={generatingVariants}
-                    onClick={() => void regenerateVariants()}
-                  >
-                    Regenerate
-                  </button>
-                </span>
-              </div>
-            ) : null}
-            {variantError && !editing ? <p className="srs-variant-error">{variantError}</p> : null}
             {editing ? (
               <CardEditor card={card} question={editing.question} onSave={saveEdit} onDelete={deleteCard} onCancel={() => setEditing(null)} />
             ) : (
               <CardFace
                 card={activeCard ?? card}
-                state={face}
-                typeCloze={typeCloze && !showFeynmanInput}
+                state={feynmanGrade ? { ...face, revealed: false } : face}
+                typeCloze={typeCloze && !showFeynmanInput && !feynmanGrade}
                 onToggleOption={toggleOption}
                 onTyped={(typed) => {
                   if (typed.length < face.typed.length) changesRef.current += 1;
@@ -781,33 +708,8 @@ export function ReviewView({
                 {feynmanError ? <p className="srs-editor-error">{feynmanError}</p> : null}
               </div>
             ) : null}
-            {face.revealed && feynmanGrade ? (
-              <div className={`srs-feynman-feedback srs-feynman-${feynmanGrade.verdict}`} role="status">
-                <div className="srs-feynman-verdict-row">
-                  <span className="srs-feynman-badge">
-                    {feynmanGrade.verdict === 'strong'
-                      ? 'Strong intuition'
-                      : feynmanGrade.verdict === 'partial'
-                        ? 'Partial intuition'
-                        : 'Missed'}
-                  </span>
-                  {feynmanGrade.offline ? <span className="srs-muted">offline estimate</span> : null}
-                </div>
-                {feynmanText.trim() ? (
-                  <p className="srs-feynman-quote">Your explanation: {feynmanText.trim()}</p>
-                ) : null}
-                <p className="srs-feynman-text">{feynmanGrade.feedback}</p>
-                {feynmanGrade.missing ? (
-                  <p className="srs-feynman-detail">
-                    <strong>Gap:</strong> {feynmanGrade.missing}
-                  </p>
-                ) : null}
-                {feynmanGrade.intuition ? (
-                  <p className="srs-feynman-detail">
-                    <strong>Intuition:</strong> {feynmanGrade.intuition}
-                  </p>
-                ) : null}
-              </div>
+            {face.revealed && feynmanGrade && activeCard && isFeynmanCard(activeCard) ? (
+              <FeynmanFeedback card={activeCard} grade={feynmanGrade} />
             ) : null}
           </article>
 
@@ -819,12 +721,12 @@ export function ReviewView({
                     <div className="srs-feynman-actions">
                       <Button
                         size="2"
-                        variant="soft"
+                        variant="ghost"
                         color="gray"
                         disabled={feynmanGrading}
                         onClick={() => reveal()}
                       >
-                        Just show answer
+                        Show answer
                       </Button>
                       <Button
                         size="3"
@@ -834,7 +736,6 @@ export function ReviewView({
                         onClick={() => void submitFeynman()}
                       >
                         {feynmanGrading ? 'Grading…' : 'Check explanation'}
-                        <kbd>⌘↵</kbd>
                       </Button>
                     </div>
                   ) : oneClickMcq ? (
@@ -842,10 +743,16 @@ export function ReviewView({
                   ) : (
                     <Button size="3" highContrast className="srs-reveal" disabled={(activeCard ?? card).kind === 'mcq' && face.selected.length === 0} onClick={() => reveal()}>
                       {(activeCard ?? card).kind === 'mcq' ? 'Check' : 'Show answer'}
-                      <kbd>Space</kbd>
                     </Button>
                   )
                 ) : (
+                  <div className="srs-review-next">
+                    {feynmanGrade && suggested ? (
+                      <>
+                        <Button size="3" highContrast onClick={() => rate(suggested)}>Continue</Button>
+                      </>
+                    ) : null}
+                  {!feynmanGrade ? (
                   <div className="srs-ratings">
                     {RATINGS.map((rating, index) => {
                       const isSuggested = suggested === rating;
@@ -864,22 +771,10 @@ export function ReviewView({
                       );
                     })}
                   </div>
+                  ) : null}
+                  </div>
                 )}
               </footer>
-              <p className="srs-hints">
-                {face.revealed
-                  ? revealMeta?.autoAdvancing && suggested
-                    ? `Auto-advancing (${RATING_LABEL[suggested]}) · Space next · 1–4 override · `
-                    : 'Space picks the highlighted rating · 1–4 override · '
-                  : showFeynmanInput
-                    ? '⌘↵ check explanation · '
-                    : oneClickMcq
-                      ? 'Click or press A–D to answer · '
-                      : feynmanAvailable && feynmanMode === 'on_demand'
-                        ? 'F explain · '
-                        : ''}
-                U undo · {editable ? 'E edit · ' : ''}{variantsAvailable ? 'V vary · ' : ''}O open note · Esc exit
-              </p>
             </>
           )}
         </>

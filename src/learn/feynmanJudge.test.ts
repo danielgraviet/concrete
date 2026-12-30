@@ -156,7 +156,10 @@ describe('parseFeynmanReply (hardening & adversarial JSON)', () => {
     assertInvariants(high!);
     expect(high!.score).toBe(1);
     expect(high!.feedback.length).toBe(500);
-    expect(high!.missing!.length).toBe(220);
+    expect(high!.missing).toBeUndefined();
+    const partial = parseFeynmanReply(JSON.stringify({ score: 0.5, missing: 'y'.repeat(1000), modelAnswer: 'z'.repeat(1000) }));
+    expect(partial!.missing!.length).toBe(220);
+    expect(partial!.modelAnswer!.length).toBe(700);
 
     const low = parseFeynmanReply('{"score":-42,"feedback":"No."}');
     assertInvariants(low!);
@@ -255,5 +258,22 @@ describe('judgeFeynmanAnswer (e2e)', () => {
     expect(resolveReviewSettings({ feynmanMode: 'always' }).feynmanMode).toBe('always');
     expect(resolveReviewSettings({ feynmanMode: 'off' }).feynmanMode).toBe('off');
     expect(resolveReviewSettings({ feynmanMode: 'bogus' }).feynmanMode).toBe('on_demand');
+  });
+});
+
+
+describe('actionable Feynman feedback', () => {
+  it('requests a grounded model answer and a concrete addition instead of separate intuition', () => {
+    const prompt = buildFeynmanJudgePrompt(basicCard, 'It makes energy', 'ATP powers cell processes.');
+    expect(prompt).toContain('"modelAnswer"');
+    expect(prompt).toContain('Use only the reference answer and source note');
+    expect(prompt).toContain('empty for strong answers');
+    expect(prompt).not.toContain('"intuition"');
+  });
+
+  it('keeps the model answer but discards invented gaps for strong answers', () => {
+    const grade = parseFeynmanReply(JSON.stringify({ score: 1, missing: 'Add more detail', modelAnswer: ' ATP is generated through oxidative phosphorylation. ' }));
+    expect(grade?.missing).toBeUndefined();
+    expect(grade?.modelAnswer).toBe('ATP is generated through oxidative phosphorylation.');
   });
 });

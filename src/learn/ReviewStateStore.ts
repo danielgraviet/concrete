@@ -1,3 +1,4 @@
+import { updateVariantProgress } from './automaticVariants';
 import { updateCardMetrics } from './autoRate';
 import { cardFingerprint } from './cardId';
 import { planMigrations } from './reconcile';
@@ -291,6 +292,7 @@ export class ReviewStateStore {
       ...(before?.enrolled ? { enrolled: true } : {}),
       ...(stats ? { stats } : {}),
       sched,
+      variants: updateVariantProgress(before?.variants, rating, now, metrics),
     };
     this.put(card.id, entry);
 

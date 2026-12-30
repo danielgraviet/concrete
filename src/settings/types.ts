@@ -41,7 +41,7 @@ export type QuizGenerationSettings = {
 };
 
 export type FeynmanMode = 'off' | 'on_demand' | 'always';
-export type DynamicVariantsMode = 'off' | 'on_demand' | 'rotate';
+export type DynamicVariantsMode = 'off' | 'rotate';
 
 export type ReviewSettings = {
   /** FSRS target probability of recall when a card comes due (0.7–0.97). */
@@ -54,7 +54,7 @@ export type ReviewSettings = {
   oneClickReview: boolean;
   /** Feynman free-response mode for basic & cloze cards. */
   feynmanMode: FeynmanMode;
-  /** Rotate generated dynamic card variants while always keeping the real card. */
+  /** Occasionally vary wording after successful reviews on separate study days. */
   dynamicVariants: DynamicVariantsMode;
 };
 
@@ -179,7 +179,7 @@ export function isFeynmanMode(value: unknown): value is FeynmanMode {
 }
 
 export function isDynamicVariantsMode(value: unknown): value is DynamicVariantsMode {
-  return value === 'off' || value === 'on_demand' || value === 'rotate';
+  return value === 'off' || value === 'rotate';
 }
 
 export function resolveReviewSettings(value: unknown): ReviewSettings {
