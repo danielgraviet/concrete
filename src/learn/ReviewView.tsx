@@ -10,6 +10,7 @@ import { clozeDisplaySegments } from './parseNoteCards';
 import { canEditCard, type CardEdit } from './editCard';
 import { variantAsReviewCard, type CardVariant, type CardVariantStore } from './cardVariants';
 import { readyForAutomaticVariant } from './automaticVariants';
+import { decideAutomaticFeynman, isCadenceDue, nextCadenceCount } from './automaticFeynman';
 import { FeynmanFeedback } from './FeynmanFeedback';
 import { cardFingerprint } from './cardId';
 import { isFeynmanCard, type FeynmanCard, type FeynmanGrade } from './feynmanJudge';
@@ -95,7 +96,7 @@ export function ReviewView({
   scheduler,
   typeCloze,
   oneClickReview = true,
-  feynmanMode = 'on_demand',
+  feynmanMode = 'smart',
   onChangeFeynmanMode,
   onJudgeFeynman,
   dynamicVariants = 'rotate',
@@ -114,13 +115,14 @@ export function ReviewView({
   /** Open editor; `question` is set when the card comes from a quiz. */
   const [editing, setEditing] = useState<{ question: QuizQuestion | null } | null>(null);
   const [copied, setCopied] = useState(false);
-  const [feynmanOpen, setFeynmanOpen] = useState(false);
+  const [feynmanOverride, setFeynmanOverride] = useState<boolean | null>(null);
   const [feynmanText, setFeynmanText] = useState('');
   const [feynmanGrading, setFeynmanGrading] = useState(false);
   const [feynmanGrade, setFeynmanGrade] = useState<FeynmanGrade | null>(null);
   const [feynmanError, setFeynmanError] = useState<string | null>(null);
   const [variantChoice, setVariantChoice] = useState<{ key: string; index: number } | null>(null);
   const automaticAttempts = useRef(new Set<string>());
+  const feynmanCadence = useRef({ key: '', sinceLast: 0, processed: false, due: false });
   const variantVersion = useSyncExternalStore(
     variantStore?.subscribe ?? (() => () => {}),
     variantStore?.getVersion ?? (() => 0),
@@ -156,9 +158,40 @@ export function ReviewView({
   );
   const editable = card ? canEditCard(card) : false;
   const feynmanAvailable = Boolean(activeCard && onJudgeFeynman && feynmanMode !== 'off' && isFeynmanCard(activeCard));
-  const showFeynmanInput = Boolean(
-    feynmanAvailable && !face.revealed && !editing && (feynmanOpen || feynmanMode === 'always'),
-  );
+  // Freeze the smart-mode suggestion for this showing, like the variant choice:
+  // background history changes must not open/close the input while the learner types.
+  const feynmanDecision = useMemo(() => {
+    if (feynmanMode !== 'smart' || !feynmanAvailable || !card || !activeCard || !isFeynmanCard(activeCard)) return null;
+    const cadence = feynmanCadence.current;
+    if (cadence.key !== cardKey) {
+      cadence.key = cardKey;
+      cadence.processed = false;
+    }
+    const firstRun = !cadence.processed;
+    if (firstRun) {
+      cadence.processed = true;
+      cadence.due = isCadenceDue(cadence.sinceLast);
+    }
+    const ts = Date.now();
+    const decision = decideAutomaticFeynman({
+      card: activeCard,
+      progress: store.get(card.id),
+      now: ts,
+      history: store.recentHistory(ts),
+      cadenceDue: cadence.due,
+    });
+    if (firstRun) cadence.sinceLast = nextCadenceCount(cadence.sinceLast, decision.enabled);
+    return decision;
+  }, [cardKey, activeCard, card, feynmanAvailable, feynmanMode, store]);
+  const autoFeynman = feynmanDecision?.enabled === true;
+  const feynmanOpen = feynmanOverride ?? (feynmanMode === 'always' || autoFeynman);
+  const showFeynmanInput = Boolean(feynmanAvailable && !face.revealed && !editing && feynmanOpen);
+  const toggleFeynman = useCallback(() => {
+    const next = !feynmanOpen;
+    // Manually opening the explain box counts as this window's Feynman prompt.
+    if (next) feynmanCadence.current.sinceLast = 0;
+    setFeynmanOverride(next);
+  }, [feynmanOpen]);
   const isMultiMcq = activeCard?.kind === 'mcq' && activeCard.question.options.filter((o) => o.correct).length > 1;
   const oneClickMcq = oneClickReview && activeCard?.kind === 'mcq' && !isMultiMcq;
 
@@ -197,7 +230,7 @@ export function ReviewView({
       changesRef.current = 0;
       peekedRef.current = false;
       committedKeyRef.current = null;
-      setFeynmanOpen(false);
+      setFeynmanOverride(null);
       setFeynmanText('');
       setFeynmanGrading(false);
       setFeynmanGrade(null);
@@ -439,7 +472,7 @@ export function ReviewView({
       setRevealMeta(null);
       setFeynmanGrade(null);
       setFeynmanError(null);
-      setFeynmanOpen(false);
+      setFeynmanOverride(null);
       setFeynmanText('');
       setFace((current) => ({ ...current, revealed: false, selected: [], typed: '' }));
     },
@@ -550,9 +583,9 @@ export function ReviewView({
         startEdit();
         return;
       }
-      if (!face.revealed && key === 'f' && feynmanAvailable && feynmanMode === 'on_demand') {
+      if (!face.revealed && key === 'f' && feynmanAvailable && feynmanMode === 'smart') {
         event.preventDefault();
-        setFeynmanOpen((open) => !open);
+        toggleFeynman();
         return;
       }
       if (!face.revealed) {
@@ -585,7 +618,7 @@ export function ReviewView({
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [activeCard, card, editing, exitReview, face, feynmanAvailable, feynmanMode, mcqOptions, openSource, rate, reveal, revealMeta?.inferred, startEdit, toggleOption, typeCloze, undo]);
+  }, [activeCard, card, editing, exitReview, face, feynmanAvailable, feynmanMode, mcqOptions, openSource, rate, reveal, revealMeta?.inferred, startEdit, toggleFeynman, toggleOption, typeCloze, undo]);
 
   const queue = card ? session.queueOf(card.id) : null;
   const suggested = activeCard && face.revealed ? (revealMeta?.inferred ?? suggestedRating(activeCard, face, typeCloze)) : null;
@@ -616,9 +649,10 @@ export function ReviewView({
                   <DropdownMenu.SubContent>
                     <DropdownMenu.RadioGroup value={feynmanMode} onValueChange={(mode) => {
                       onChangeFeynmanMode(mode as FeynmanMode);
-                      if (mode === 'off') setFeynmanOpen(false);
+                      setFeynmanOverride(null);
+                      feynmanCadence.current = { key: '', sinceLast: 0, processed: false, due: false };
                     }}>
-                      <DropdownMenu.RadioItem value="on_demand">On demand</DropdownMenu.RadioItem>
+                      <DropdownMenu.RadioItem value="smart">Auto (smart)</DropdownMenu.RadioItem>
                       <DropdownMenu.RadioItem value="always">Always on</DropdownMenu.RadioItem>
                       <DropdownMenu.RadioItem value="off">Off</DropdownMenu.RadioItem>
                     </DropdownMenu.RadioGroup>
@@ -648,12 +682,12 @@ export function ReviewView({
               </button> : <span className="srs-source">{card.source.folder || 'Unsorted'}</span>}
               <span className="srs-card-meta-right">
                 <span className="srs-kind">{(activeCard ?? card).kind === 'mcq' ? 'multiple choice' : (activeCard ?? card).kind}</span>
-                {feynmanAvailable && !face.revealed && !editing && feynmanMode === 'on_demand' ? (
+                {feynmanAvailable && !face.revealed && !editing && feynmanMode === 'smart' ? (
                   <button
                     type="button"
                     className={`srs-mode-pill ${feynmanOpen ? 'active' : ''}`}
-                    title="Explain in your own words (F)"
-                    onClick={() => setFeynmanOpen((open) => !open)}
+                    title={autoFeynman ? 'Smart mode: explaining helps this card — press F to skip' : 'Explain in your own words (F)'}
+                    onClick={toggleFeynman}
                   >
                     Explain
                   </button>
@@ -698,10 +732,10 @@ export function ReviewView({
                       event.preventDefault();
                       event.stopPropagation();
                       void submitFeynman();
-                    } else if (event.key === 'Escape' && feynmanMode === 'on_demand') {
+                    } else if (event.key === 'Escape' && feynmanMode === 'smart') {
                       event.preventDefault();
                       event.stopPropagation();
-                      setFeynmanOpen(false);
+                      setFeynmanOverride(false);
                     }
                   }}
                 />
