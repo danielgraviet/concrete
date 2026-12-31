@@ -254,10 +254,13 @@ describe('judgeFeynmanAnswer (e2e)', () => {
   });
 
   it('resolves feynmanMode setting safely', () => {
-    expect(resolveReviewSettings({}).feynmanMode).toBe('on_demand');
+    expect(resolveReviewSettings({}).feynmanMode).toBe('smart');
+    expect(resolveReviewSettings({ feynmanMode: 'smart' }).feynmanMode).toBe('smart');
+    // Legacy on-demand converts into the new automatic mode.
+    expect(resolveReviewSettings({ feynmanMode: 'on_demand' }).feynmanMode).toBe('smart');
     expect(resolveReviewSettings({ feynmanMode: 'always' }).feynmanMode).toBe('always');
     expect(resolveReviewSettings({ feynmanMode: 'off' }).feynmanMode).toBe('off');
-    expect(resolveReviewSettings({ feynmanMode: 'bogus' }).feynmanMode).toBe('on_demand');
+    expect(resolveReviewSettings({ feynmanMode: 'bogus' }).feynmanMode).toBe('smart');
   });
 });
 

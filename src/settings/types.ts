@@ -40,7 +40,7 @@ export type QuizGenerationSettings = {
   customRubric: string;
 };
 
-export type FeynmanMode = 'off' | 'on_demand' | 'always';
+export type FeynmanMode = 'off' | 'smart' | 'always';
 export type DynamicVariantsMode = 'off' | 'rotate';
 
 export type ReviewSettings = {
@@ -102,7 +102,7 @@ export const DEFAULT_REVIEW_SETTINGS: ReviewSettings = {
   maxReviewsPerDay: 200,
   typeCloze: false,
   oneClickReview: true,
-  feynmanMode: 'on_demand',
+  feynmanMode: 'smart',
   dynamicVariants: 'rotate',
 };
 
@@ -175,7 +175,7 @@ function clampNumber(value: unknown, min: number, max: number, fallback: number)
 }
 
 export function isFeynmanMode(value: unknown): value is FeynmanMode {
-  return value === 'off' || value === 'on_demand' || value === 'always';
+  return value === 'off' || value === 'smart' || value === 'always';
 }
 
 export function isDynamicVariantsMode(value: unknown): value is DynamicVariantsMode {
@@ -184,6 +184,7 @@ export function isDynamicVariantsMode(value: unknown): value is DynamicVariantsM
 
 export function resolveReviewSettings(value: unknown): ReviewSettings {
   const raw = value && typeof value === 'object' ? (value as Partial<ReviewSettings>) : {};
+  const rawFeynman: unknown = (raw as { feynmanMode?: unknown }).feynmanMode;
   return {
     retention: Math.round(clampNumber(raw.retention, 0.7, 0.97, DEFAULT_REVIEW_SETTINGS.retention) * 100) / 100,
     newPerDay: Math.round(clampNumber(raw.newPerDay, 0, 9999, DEFAULT_REVIEW_SETTINGS.newPerDay)),
@@ -191,7 +192,12 @@ export function resolveReviewSettings(value: unknown): ReviewSettings {
     typeCloze: typeof raw.typeCloze === 'boolean' ? raw.typeCloze : DEFAULT_REVIEW_SETTINGS.typeCloze,
     oneClickReview:
       typeof raw.oneClickReview === 'boolean' ? raw.oneClickReview : DEFAULT_REVIEW_SETTINGS.oneClickReview,
-    feynmanMode: isFeynmanMode(raw.feynmanMode) ? raw.feynmanMode : DEFAULT_REVIEW_SETTINGS.feynmanMode,
+    feynmanMode:
+      rawFeynman === 'on_demand' || rawFeynman === 'smart'
+        ? 'smart'
+        : isFeynmanMode(rawFeynman)
+          ? rawFeynman
+          : DEFAULT_REVIEW_SETTINGS.feynmanMode,
     dynamicVariants: isDynamicVariantsMode(raw.dynamicVariants)
       ? raw.dynamicVariants
       : DEFAULT_REVIEW_SETTINGS.dynamicVariants,

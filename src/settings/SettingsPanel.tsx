@@ -492,12 +492,12 @@ export function SettingsPanel({
         <Select.Root
           value={settings.review.feynmanMode}
           onValueChange={(value) =>
-            store.setReviewSettings({ feynmanMode: value as 'off' | 'on_demand' | 'always' })
+            store.setReviewSettings({ feynmanMode: value as 'off' | 'smart' | 'always' })
           }
         >
           <Select.Trigger />
           <Select.Content>
-            <Select.Item value="on_demand">On demand (press F on basic / cloze)</Select.Item>
+            <Select.Item value="smart">Auto (smart — uses review history; F toggles)</Select.Item>
             <Select.Item value="always">Always on for basic / cloze</Select.Item>
             <Select.Item value="off">Off</Select.Item>
           </Select.Content>

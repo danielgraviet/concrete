@@ -211,6 +211,23 @@ export class ReviewStateStore {
     return this.data.days[studyDay(now)] ?? { newSeen: 0, reviews: 0, again: 0 };
   }
 
+  /** Review outcomes across the last `days` study days (including today). */
+  recentHistory(now: number, days = 3): { reviews: number; again: number } {
+    let reviews = 0;
+    let again = 0;
+    const seen = new Set<string>();
+    for (let offset = 0; offset < days; offset += 1) {
+      const key = studyDay(now - offset * 86_400_000);
+      if (seen.has(key)) continue;
+      seen.add(key);
+      const day = this.data.days[key];
+      if (!day) continue;
+      reviews += day.reviews;
+      again += day.again;
+    }
+    return { reviews, again };
+  }
+
   isQuizEnabled(path: string): boolean {
     return this.data.quizzes[path]?.enabled === true;
   }
