@@ -1,6 +1,7 @@
 import { metrics } from "./metrics";
 import { handleRequest } from "./app";
 import { createFirebaseVerifier } from "./auth";
+import { D1BackupStore } from "./backups";
 import { BurstLimiter } from "./burst";
 import { loadConfig, type Env } from "./config";
 import { getLlmAnalytics } from "./llm-analytics";
@@ -27,6 +28,7 @@ export default {
         fetch: (input, init) => fetch(input, init),
       },
       ...(env.FILES ? { files: { bucket: env.FILES, storage: new D1StorageStore(env.DB) } } : {}),
+      ...(env.FILES ? { backups: { bucket: env.FILES, store: new D1BackupStore(env.DB) } } : {}),
       burst,
       analytics: getLlmAnalytics(env),
       waitUntil: (p) => ctx.waitUntil(p),

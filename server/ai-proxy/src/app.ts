@@ -3,6 +3,7 @@ import { BurstLimiter } from "./burst";
 import type { Config } from "./config";
 import { corsHeaders, preflight } from "./cors";
 import { mapUpstreamError, REFUSED, type MappedError } from "./errors";
+import { backupsRouteMethods, handleBackups, type BackupDeps } from "./backups";
 import { filesRouteMethods, handleFiles, type FilesDeps } from "./files";
 import { json, type Cors } from "./http";
 import {
@@ -32,6 +33,8 @@ export interface Deps {
   upstream: Upstream;
   /** R2 bucket + storage accounting for `/v1/files`; absent when the FILES binding is missing. */
   files?: FilesDeps;
+  /** R2 bucket + D1 metadata for `/v1/backups`; absent when the FILES binding is missing. */
+  backups?: BackupDeps;
   burst?: BurstLimiter;
   /** PostHog AI Observability for the OpenRouter calls; absent when PostHog isn't configured. */
   analytics?: LlmAnalytics | null;
@@ -58,14 +61,19 @@ export async function handleRequest(req: Request, deps: Deps): Promise<Response>
     }
 
     const fileMethods = filesRouteMethods(url.pathname);
+    const backupMethods = backupsRouteMethods(url.pathname);
     const route =
       url.pathname === "/v1/metrics/access" ? "access" :
       url.pathname === "/v1/metrics" ? "metrics" :
-      url.pathname === "/v1/chat" ? "chat" : url.pathname === "/v1/quota" ? "quota" : fileMethods ? "files" : null;
+      url.pathname === "/v1/chat" ? "chat" :
+      url.pathname === "/v1/quota" ? "quota" :
+      backupMethods ? "backups" :
+      fileMethods ? "files" : null;
     if (!route) return json(404, { error: "not_found" }, cors);
     if (
       (route === "chat" && req.method !== "POST") ||
       ((route === "quota" || route === "metrics" || route === "access") && req.method !== "GET") ||
+      (route === "backups" && !backupMethods!.includes(req.method)) ||
       (route === "files" && !fileMethods!.includes(req.method))
     ) {
       return json(405, { error: "method_not_allowed" }, cors);
@@ -90,6 +98,19 @@ export async function handleRequest(req: Request, deps: Deps): Promise<Response>
       if (!allowed) return json(403, { error: "forbidden" }, headers);
       if (!deps.metrics) return json(503, { error: "unavailable" }, headers);
       return json(200, await deps.metrics(periodFor(deps.now?.() ?? new Date())), headers);
+    }
+
+    // Backup routes never touch the AI quota or burst limiter.
+    if (route === "backups") {
+      if (!deps.backups) return json(503, { error: "backups_unavailable" }, cors);
+      return await handleBackups(req, url, {
+        uid,
+        config,
+        backups: deps.backups,
+        cors,
+        now: deps.now?.() ?? new Date(),
+        log: deps.log,
+      });
     }
 
     // File routes never touch the AI quota or burst limiter.
