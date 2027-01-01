@@ -4,7 +4,7 @@ import { CheckCircledIcon, DownloadIcon, ExclamationTriangleIcon, ResetIcon, Tra
 import { getWebAccount } from '../../backend/web/session';
 import { formatBackupFilename, parseBackupZip, restoreBackupToRepository } from './archive';
 import { getBackupClient, type BackupListResponse, type BackupSummary } from './backupClient';
-import { downloadWorkspaceZip, runCloudBackup, triggerBrowserDownload, type BackupProgress } from './backupRunner';
+import { downloadBackupArchive, downloadWorkspaceZip, runCloudBackup, triggerBrowserDownload, type BackupProgress } from './backupRunner';
 import './backup.css';
 
 function formatBytes(bytes: number): string {
@@ -115,7 +115,7 @@ export function BackupsPanel({
     setBusy(`dl:${backup.id}`);
     setActionError(null);
     try {
-      const { bytes } = await client.download(backup.id);
+      const bytes = await downloadBackupArchive(client, backup);
       triggerBrowserDownload(bytes, formatBackupFilename(backup.createdAt));
     } catch (err) {
       setActionError(err instanceof Error ? err.message : 'Could not download backup.');
@@ -164,7 +164,7 @@ export function BackupsPanel({
     setActionError(null);
     setActionNotice(null);
     try {
-      const { bytes } = await client.download(backup.id);
+      const bytes = await downloadBackupArchive(client, backup);
       await applyRestoreBytes(bytes, `snapshot from ${new Date(backup.createdAt).toLocaleString()}`);
     } catch (err) {
       setActionError(err instanceof Error ? err.message : 'Restore failed.');
@@ -288,6 +288,13 @@ export function BackupsPanel({
             No cloud snapshots yet. Click &ldquo;Back up now&rdquo; to create your first snapshot.
           </Text>
         ) : (
+          <>
+          {state.data.stats && state.data.stats.blobCount > 0 ? (
+            <Text as="p" size="1" color="gray" mb="2">
+              {formatBytes(state.data.stats.totalStoredBytes)} stored across {state.data.stats.blobCount} unique file{state.data.stats.blobCount === 1 ? '' : 's'}
+              {state.data.stats.savedBytes > 0 ? ` · ${formatBytes(state.data.stats.savedBytes)} saved via deduplication` : ''}
+            </Text>
+          ) : null}
           <ul className="backup-list">
             {state.data.backups.map((backup) => {
               const created = new Date(backup.createdAt);
@@ -301,9 +308,12 @@ export function BackupsPanel({
                       <Badge size="1" color={backup.trigger === 'manual' ? 'blue' : 'gray'} variant="soft">
                         {backup.trigger === 'manual' ? 'Manual' : 'Auto'}
                       </Badge>
+                      <Badge size="1" color={backup.format === 'cas' ? 'green' : 'gray'} variant="outline">
+                        {backup.format === 'cas' ? 'Incremental' : 'ZIP'}
+                      </Badge>
                     </Flex>
                     <Text size="1" color="gray">
-                      {formatBytes(backup.sizeBytes)} · {backup.noteCount} notes · {backup.folderCount} folders · {backup.dataCount} data files
+                      {formatBytes(backup.logicalBytes ?? backup.sizeBytes)} · {backup.noteCount} notes · {backup.folderCount} folders · {backup.dataCount} data files
                     </Text>
                   </div>
                   <Flex gap="1" align="center">
@@ -342,6 +352,7 @@ export function BackupsPanel({
               );
             })}
           </ul>
+          </>
         )}
 
       <Flex justify="between" align="center" mt="3">

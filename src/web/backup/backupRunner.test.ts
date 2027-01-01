@@ -1,7 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
 import { InMemoryCloudRepository } from '../../backend/cloud/memory/InMemoryCloudRepository';
+import { parseBackupZip, type BackupManifest } from './archive';
 import { BackupError, type BackupApi, type BackupListResponse, type BackupSummary } from './backupClient';
-import { AUTO_BACKUP_INTERVAL_MS, maybeRunAutoBackup, runCloudBackup } from './backupRunner';
+import { AUTO_BACKUP_INTERVAL_MS, downloadBackupArchive, maybeRunAutoBackup, runCloudBackup } from './backupRunner';
 
 function makeFakeApi(overrides: Partial<BackupApi> = {}): BackupApi & {
   uploaded: Array<{ trigger: string; sha256: string; workspaceSha256: string }>;
@@ -177,5 +178,66 @@ describe('runCloudBackup & maybeRunAutoBackup', () => {
     const res = await maybeRunAutoBackup({ account, client, now: () => now });
     expect(res).toEqual({ status: 'skipped', reason: 'not_due' });
     expect(exportSpy).not.toHaveBeenCalled();
+  });
+
+  it('uses v2 CAS incremental upload and reconstructs a verified ZIP on download', async () => {
+    const repo = new InMemoryCloudRepository();
+    await repo.writeNote('u1', 'Same.md', 'unchanged');
+    await repo.writeNote('u1', 'Changed.md', 'v1');
+    const account = { repo, user: { uid: 'u1', email: null, displayName: null, photoURL: null }, flush: async () => {} };
+
+    const blobs = new Map<string, { bytes: Uint8Array; encoding: 'gzip' | 'identity' }>();
+    const manifests = new Map<string, BackupManifest>();
+    const uploadedHashes: string[] = [];
+
+    const client = makeFakeApi({
+      findMissingBlobs: async (hashes) => hashes.filter((h) => !blobs.has(h)),
+      uploadBlob: async (input) => {
+        uploadedHashes.push(input.sha256);
+        blobs.set(input.sha256, { bytes: input.bytes, encoding: input.encoding });
+        return { deduplicated: false };
+      },
+      commitCasBackup: async (input) => {
+        const id = `bk_cas_${manifests.size + 1}`;
+        manifests.set(id, input.manifest);
+        return {
+          backup: {
+            id,
+            trigger: input.trigger,
+            createdAt: input.manifest.createdAt,
+            sizeBytes: 100,
+            sha256: 'c'.repeat(64),
+            workspaceSha256: input.manifest.workspaceSha256,
+            noteCount: input.manifest.counts.notes,
+            folderCount: input.manifest.counts.folders,
+            dataCount: input.manifest.counts.data,
+            format: 'cas',
+            logicalBytes: 100,
+          },
+          prunedCount: 0,
+        };
+      },
+      getCasManifest: async (id) => manifests.get(id)!,
+      downloadBlob: async (sha256) => blobs.get(sha256)!,
+    });
+
+    const first = await runCloudBackup({ account, client, trigger: 'manual' });
+    expect(first.status).toBe('created');
+    expect(uploadedHashes).toHaveLength(2);
+
+    // Edit only one note: second snapshot uploads ONLY 1 blob!
+    uploadedHashes.length = 0;
+    await repo.writeNote('u1', 'Changed.md', 'v2');
+    const second = await runCloudBackup({ account, client, trigger: 'manual' });
+    expect(second.status).toBe('created');
+    expect(uploadedHashes).toHaveLength(1);
+    if (second.status !== 'created') return;
+
+    const zipBytes = await downloadBackupArchive(client, second.backup);
+    const parsed = await parseBackupZip(zipBytes);
+    expect(parsed.workspace.notes).toEqual([
+      { path: 'Changed.md', body: 'v2' },
+      { path: 'Same.md', body: 'unchanged' },
+    ]);
   });
 });

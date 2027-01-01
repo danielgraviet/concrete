@@ -5,9 +5,12 @@
  * isolated from `/v1/files` (`users/<uid>/...`).
  */
 import type { Config } from "./config";
+import type { BackupDedupStats, CasBlobStore } from "./backupsV2";
+import { backupsV2RouteMethods, gcOrphanedBlobs, handleBackupsV2 } from "./backupsV2";
 import { json, type Cors } from "./http";
 
 export type BackupTrigger = "manual" | "auto";
+export type BackupFormat = "zip" | "cas";
 
 export interface BackupRecord {
   id: string;
@@ -21,6 +24,9 @@ export interface BackupRecord {
   folderCount: number;
   dataCount: number;
   r2Key: string;
+  format?: BackupFormat;
+  logicalBytes?: number;
+  manifestKey?: string | null;
 }
 
 export interface BackupSummary {
@@ -33,6 +39,8 @@ export interface BackupSummary {
   noteCount: number;
   folderCount: number;
   dataCount: number;
+  format: BackupFormat;
+  logicalBytes: number;
 }
 
 export interface BackupLock {
@@ -67,6 +75,7 @@ export interface BackupStore {
 export interface BackupDeps {
   bucket: R2Bucket;
   store: BackupStore;
+  blobStore?: CasBlobStore;
 }
 
 export const BACKUP_LOCK_TTL_MS = 2 * 60 * 1000;
@@ -91,6 +100,8 @@ function toSummary(r: BackupRecord): BackupSummary {
     noteCount: r.noteCount,
     folderCount: r.folderCount,
     dataCount: r.dataCount,
+    format: r.format ?? "zip",
+    logicalBytes: r.logicalBytes || r.sizeBytes,
   };
 }
 
@@ -172,7 +183,7 @@ export class D1BackupStore implements BackupStore {
   async list(uid: string): Promise<BackupRecord[]> {
     const res = await this.db
       .prepare(
-        `SELECT id, uid, trigger, created_at, size_bytes, sha256, workspace_sha256, note_count, folder_count, data_count, r2_key
+        `SELECT id, uid, trigger, created_at, size_bytes, sha256, workspace_sha256, note_count, folder_count, data_count, r2_key, format, logical_bytes, manifest_key
          FROM backups WHERE uid = ?1 ORDER BY created_at DESC`,
       )
       .bind(uid)
@@ -188,6 +199,9 @@ export class D1BackupStore implements BackupStore {
         folder_count: number;
         data_count: number;
         r2_key: string;
+        format: BackupFormat | null;
+        logical_bytes: number | null;
+        manifest_key: string | null;
       }>();
     return (res.results ?? []).map((row) => ({
       id: row.id,
@@ -201,13 +215,16 @@ export class D1BackupStore implements BackupStore {
       folderCount: row.folder_count,
       dataCount: row.data_count,
       r2Key: row.r2_key,
+      format: row.format ?? "zip",
+      logicalBytes: row.logical_bytes ?? row.size_bytes,
+      manifestKey: row.manifest_key ?? null,
     }));
   }
 
   async get(uid: string, id: string): Promise<BackupRecord | null> {
     const row = await this.db
       .prepare(
-        `SELECT id, uid, trigger, created_at, size_bytes, sha256, workspace_sha256, note_count, folder_count, data_count, r2_key
+        `SELECT id, uid, trigger, created_at, size_bytes, sha256, workspace_sha256, note_count, folder_count, data_count, r2_key, format, logical_bytes, manifest_key
          FROM backups WHERE uid = ?1 AND id = ?2`,
       )
       .bind(uid, id)
@@ -223,6 +240,9 @@ export class D1BackupStore implements BackupStore {
         folder_count: number;
         data_count: number;
         r2_key: string;
+        format: BackupFormat | null;
+        logical_bytes: number | null;
+        manifest_key: string | null;
       }>();
     if (!row) return null;
     return {
@@ -237,14 +257,17 @@ export class D1BackupStore implements BackupStore {
       folderCount: row.folder_count,
       dataCount: row.data_count,
       r2Key: row.r2_key,
+      format: row.format ?? "zip",
+      logicalBytes: row.logical_bytes ?? row.size_bytes,
+      manifestKey: row.manifest_key ?? null,
     };
   }
 
   async insert(record: BackupRecord): Promise<void> {
     await this.db
       .prepare(
-        `INSERT INTO backups (id, uid, trigger, created_at, size_bytes, sha256, workspace_sha256, note_count, folder_count, data_count, r2_key)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)`,
+        `INSERT INTO backups (id, uid, trigger, created_at, size_bytes, sha256, workspace_sha256, note_count, folder_count, data_count, r2_key, format, logical_bytes, manifest_key)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)`,
       )
       .bind(
         record.id,
@@ -258,6 +281,9 @@ export class D1BackupStore implements BackupStore {
         record.folderCount,
         record.dataCount,
         record.r2Key,
+        record.format ?? "zip",
+        record.logicalBytes ?? record.sizeBytes,
+        record.manifestKey ?? null,
       )
       .run();
   }
@@ -384,6 +410,8 @@ export class D1BackupStore implements BackupStore {
 }
 
 export function backupsRouteMethods(pathname: string): string[] | null {
+  const v2 = backupsV2RouteMethods(pathname);
+  if (v2) return v2;
   if (pathname === "/v1/backups") return ["GET", "POST"];
   if (pathname === "/v1/backups/lock") return ["POST", "DELETE"];
   if (pathname === "/v1/backups/failure") return ["POST"];
@@ -425,15 +453,31 @@ export async function handleBackups(req: Request, url: URL, ctx: BackupCtx): Pro
   const { uid, backups, cors, now, log } = ctx;
   const nowIso = now.toISOString();
 
+  if (backupsV2RouteMethods(url.pathname)) {
+    if (!backups.blobStore) return json(503, { error: "backups_v2_unavailable" }, cors);
+    return handleBackupsV2(req, url, {
+      uid,
+      bucket: backups.bucket,
+      store: backups.store,
+      blobStore: backups.blobStore,
+      cors,
+      now,
+      log,
+    });
+  }
+
   if (url.pathname === "/v1/backups" && req.method === "GET") {
     const [records, status, lock] = await Promise.all([
       backups.store.list(uid),
       backups.store.getStatus(uid),
       backups.store.getLock(uid, nowIso),
     ]);
+    const stats: BackupDedupStats | undefined = backups.blobStore
+      ? await backups.blobStore.getDedupStats(uid, records)
+      : undefined;
     return json(
       200,
-      { backups: records.map(toSummary), status, lock, retentionPolicy: GFS_POLICY },
+      { backups: records.map(toSummary), status, lock, retentionPolicy: GFS_POLICY, ...(stats ? { stats } : {}) },
       { ...cors, "cache-control": "private, no-store" },
     );
   }
@@ -592,6 +636,9 @@ export async function handleBackups(req: Request, url: URL, ctx: BackupCtx): Pro
   if (req.method === "GET") {
     const record = await backups.store.get(uid, id);
     if (!record) return json(404, { error: "not_found" }, cors);
+    if (record.format === "cas") {
+      return json(409, { error: "use_v2_download", detail: "This snapshot uses content-addressed v2 storage." }, cors);
+    }
     const obj = await backups.bucket.get(record.r2Key);
     if (!obj) return json(404, { error: "not_found" }, cors);
     const day = record.createdAt.slice(0, 10);
@@ -611,6 +658,10 @@ export async function handleBackups(req: Request, url: URL, ctx: BackupCtx): Pro
   const deleted = await backups.store.delete(uid, id);
   if (!deleted) return json(404, { error: "not_found" }, cors);
   await backups.bucket.delete(deleted.r2Key);
-  log?.({ level: "info", event: "backup_deleted", uid, id });
-  return json(200, { ok: true, id }, cors);
+  const gcCount =
+    deleted.format === "cas" && backups.blobStore
+      ? await gcOrphanedBlobs(uid, backups.bucket, backups.store, backups.blobStore, log)
+      : 0;
+  log?.({ level: "info", event: "backup_deleted", uid, id, gcCount });
+  return json(200, { ok: true, id, gcCount }, cors);
 }

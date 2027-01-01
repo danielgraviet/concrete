@@ -2,6 +2,8 @@
 export interface Env {
   METRICS_OWNER_EMAIL_SHA256?: string;
   METRICS_SERVICE_ACCOUNT?: string;
+  /** Optional Firebase service account JSON with Firestore read access for daily cron backups. */
+  BACKUP_SERVICE_ACCOUNT?: string;
   DB: D1Database;
   /** R2 bucket for images/PDFs (`/v1/files`). Optional: file routes answer 503 without it. */
   FILES?: R2Bucket;

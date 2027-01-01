@@ -102,26 +102,31 @@ export async function computeWorkspaceSha256(
   return sha256HexBytes(strToU8(canonical));
 }
 
-export async function buildBackupZip(
+export interface ExtractedBackup {
+  manifest: BackupManifest;
+  rawByHash: Map<string, Uint8Array>;
+}
+
+/**
+ * Extracts normalized folders, per-file SHA-256 entries, unique raw byte blobs,
+ * and a deterministic workspace hash. Shared by v1 ZIP export and v2 CAS upload.
+ */
+export async function extractBackupEntries(
   exported: WorkspaceExport,
-  options: { createdAt?: string; compressionLevel?: 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 } = {},
-): Promise<BuiltBackupZip> {
+  options: { createdAt?: string; schemaVersion?: number } = {},
+): Promise<ExtractedBackup> {
   const createdAt = options.createdAt ?? new Date().toISOString();
-  const level = options.compressionLevel ?? 6;
-  const files: Zippable = {};
   const entries: BackupManifestEntry[] = [];
+  const rawByHash = new Map<string, Uint8Array>();
 
   const folders = [...new Set(exported.folders.map((f) => validateRelativePath(f.replace(/\/+$/, ''), 'folder')))].sort();
-  for (const folder of folders) {
-    files[folderZipPath(folder)] = [new Uint8Array(0), { level: 0 }];
-  }
 
   const notes = [...exported.notes].sort((a, b) => a.path.localeCompare(b.path));
   for (const note of notes) {
     const zipPath = validateRelativePath(note.path, 'note');
     const raw = strToU8(note.body);
     const sha256 = await sha256HexBytes(raw);
-    files[zipPath] = [raw, { level }];
+    if (!rawByHash.has(sha256)) rawByHash.set(sha256, raw);
     entries.push({ zipPath, sourcePath: note.path, kind: 'note', size: raw.byteLength, sha256 });
   }
 
@@ -130,13 +135,13 @@ export async function buildBackupZip(
     const zipPath = dataZipPath(item.key);
     const raw = strToU8(item.text);
     const sha256 = await sha256HexBytes(raw);
-    files[zipPath] = [raw, { level }];
+    if (!rawByHash.has(sha256)) rawByHash.set(sha256, raw);
     entries.push({ zipPath, sourcePath: item.key, kind: 'data', size: raw.byteLength, sha256 });
   }
 
   const workspaceSha256 = await computeWorkspaceSha256(folders, entries);
   const manifest: BackupManifest = {
-    schemaVersion: BACKUP_SCHEMA_VERSION,
+    schemaVersion: options.schemaVersion ?? BACKUP_SCHEMA_VERSION,
     createdAt,
     workspaceSha256,
     counts: {
@@ -147,6 +152,42 @@ export async function buildBackupZip(
     folders,
     entries,
   };
+  return { manifest, rawByHash };
+}
+
+export async function gzipBytesWeb(bytes: Uint8Array): Promise<{ bytes: Uint8Array; encoding: 'gzip' | 'identity' }> {
+  if (typeof globalThis.CompressionStream === 'undefined') {
+    return { bytes, encoding: 'identity' };
+  }
+  const copy = new Uint8Array(bytes.byteLength);
+  copy.set(bytes);
+  const stream = new Blob([copy.buffer]).stream().pipeThrough(new CompressionStream('gzip'));
+  const gz = new Uint8Array(await new Response(stream).arrayBuffer());
+  return gz.byteLength < bytes.byteLength ? { bytes: gz, encoding: 'gzip' } : { bytes, encoding: 'identity' };
+}
+
+export async function gunzipBytesWeb(bytes: Uint8Array): Promise<Uint8Array> {
+  const copy = new Uint8Array(bytes.byteLength);
+  copy.set(bytes);
+  const stream = new Blob([copy.buffer]).stream().pipeThrough(new DecompressionStream('gzip'));
+  return new Uint8Array(await new Response(stream).arrayBuffer());
+}
+
+export async function buildBackupZip(
+  exported: WorkspaceExport,
+  options: { createdAt?: string; compressionLevel?: 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 } = {},
+): Promise<BuiltBackupZip> {
+  const level = options.compressionLevel ?? 6;
+  const { manifest, rawByHash } = await extractBackupEntries(exported, { createdAt: options.createdAt });
+  const files: Zippable = {};
+
+  for (const folder of manifest.folders) {
+    files[folderZipPath(folder)] = [new Uint8Array(0), { level: 0 }];
+  }
+  for (const entry of manifest.entries) {
+    const raw = rawByHash.get(entry.sha256)!;
+    files[entry.zipPath] = [raw, { level }];
+  }
   files[BACKUP_MANIFEST_PATH] = [strToU8(JSON.stringify(manifest, null, 2)), { level }];
 
   const bytes = zipSync(files, { level });

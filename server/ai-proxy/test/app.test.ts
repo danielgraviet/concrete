@@ -53,7 +53,7 @@ describe("routing, auth, CORS", () => {
     expect(res.status).toBe(204);
     expect(res.headers.get("access-control-allow-origin")).toBe(ORIGIN);
     expect(res.headers.get("access-control-allow-headers")).toBe(
-      "authorization, content-type, x-backup-holder, x-backup-trigger, x-backup-sha256, x-backup-workspace-sha256, x-backup-notes, x-backup-folders, x-backup-data",
+      "authorization, content-type, x-backup-holder, x-backup-trigger, x-backup-sha256, x-backup-workspace-sha256, x-backup-encoding, x-backup-notes, x-backup-folders, x-backup-data",
     );
     expect(res.headers.get("access-control-allow-methods")).toContain("POST");
   });
