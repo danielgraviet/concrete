@@ -3,6 +3,7 @@ import type { BackendCapabilities } from '../backend/types';
 export type SettingsSection =
   | 'general'
   | 'account'
+  | 'backups'
   | 'appearance'
   | 'editor'
   | 'vault'
@@ -27,6 +28,7 @@ const SECTION_GROUPS: ReadonlyArray<SettingsSectionGroup> = [
     items: [
       ['general', 'General'],
       ['account', 'Account'],
+      ['backups', 'Backups'],
       ['appearance', 'Appearance'],
       ['editor', 'Editor'],
       ['vault', 'Vault'],
@@ -65,7 +67,7 @@ function isSectionVisible(
   owner: boolean,
   showAccount: boolean,
 ): boolean {
-  if (id === 'account') return showAccount;
+  if (id === 'account' || id === 'backups') return showAccount;
   if (id === 'metrics') return owner;
   if (id === 'vault') return capabilities.diskImport;
   if (id === 'agent') return capabilities.localAgents;
