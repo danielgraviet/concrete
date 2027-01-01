@@ -37,8 +37,11 @@ it('only adds User metrics after owner authorization', () => {
   expect(visibleSettingsSectionGroups(web, true).map((g) => g.id)).toContain('insights');
 });
 
-it('shows Account only when enabled for the web app', () => {
+it('shows Account and Backups only when enabled for the web app', () => {
   const web = { localAgents: false, localTelemetry: false, diskImport: false };
   expect(ids(web)).not.toContain('account');
-  expect(visibleSettingsSections(web, false, true)).toContainEqual(['account', 'Account']);
+  expect(ids(web)).not.toContain('backups');
+  const shown = visibleSettingsSections(web, false, true);
+  expect(shown).toContainEqual(['account', 'Account']);
+  expect(shown).toContainEqual(['backups', 'Backups']);
 });

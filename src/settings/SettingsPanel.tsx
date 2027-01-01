@@ -36,6 +36,10 @@ const AccountSettingsSection = lazy(() =>
   import('../web/AccountSettingsSection').then((m) => ({ default: m.AccountSettingsSection })),
 );
 
+const BackupsSettingsSection = lazy(() =>
+  import('../web/BackupsSettingsSection').then((m) => ({ default: m.BackupsSettingsSection })),
+);
+
 type Props = {
   store: SettingsStore;
   vaultRoot?: string | null;
@@ -174,7 +178,7 @@ export function SettingsPanel({
                   }}
                 >
                   {label}
-                  {id === 'account' && backupAlert ? (
+                  {id === 'backups' && backupAlert ? (
                     <span
                       aria-label="Backup failed"
                       style={{
@@ -212,6 +216,13 @@ export function SettingsPanel({
         <div className="mv-settings-group mv-settings-stack active">
           <Suspense fallback={<Text size="2" color="gray">Loading account…</Text>}>
             <AccountSettingsSection />
+          </Suspense>
+        </div>
+      ) : null}
+      {section === 'backups' && isWeb ? (
+        <div className="mv-settings-group mv-settings-stack active">
+          <Suspense fallback={<Text size="2" color="gray">Loading backups…</Text>}>
+            <BackupsSettingsSection />
           </Suspense>
         </div>
       ) : null}
