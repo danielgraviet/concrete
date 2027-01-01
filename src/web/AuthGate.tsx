@@ -1,26 +1,16 @@
-import { lazy, Suspense, useEffect, useRef, useState, type ReactNode } from 'react';
-import { Avatar, DropdownMenu, Flex, Spinner, Text } from '@radix-ui/themes';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { Spinner } from '@radix-ui/themes';
 import type { CloudUser } from '../backend/cloud/AuthProvider';
 import type { WebSession } from '../backend/web/session';
 import { getWebAccount } from '../backend/web/session';
 import { runPageExitFlushes } from '../editor/pageExitFlush';
-import { getBackupClient } from './backup/backupClient';
+import { getBackupClient, setBackupAlert } from './backup/backupClient';
 import { maybeRunAutoBackup } from './backup/backupRunner';
 import { LandingPage } from './landing/LandingPage';
 import posthog from '../posthog';
-import { PRIVACY_POLICY_URL, TERMS_OF_SERVICE_URL } from './legal';
 import './web.css';
 
-const MySharesDialog = lazy(() => import('./share/MySharesDialog').then((m) => ({ default: m.MySharesDialog })));
-const BackupsDialog = lazy(() => import('./backup/BackupsDialog').then((m) => ({ default: m.BackupsDialog })));
-
 type AuthState = { status: 'restoring' } | { status: 'signed-out' } | { status: 'signed-in'; user: CloudUser };
-
-function initials(user: CloudUser): string {
-  const source = user.displayName?.trim() || user.email?.trim() || '?';
-  const parts = source.split(/[\s@._-]+/).filter(Boolean);
-  return ((parts[0]?.[0] ?? '?') + (parts[1]?.[0] ?? '')).toUpperCase();
-}
 
 function errorMessage(error: unknown): string {
   const code = error && typeof error === 'object' && 'code' in error ? String(error.code) : '';
@@ -97,6 +87,31 @@ export function AuthGate({
     [session],
   );
 
+  // Client-triggered daily auto backup (once per signed-in session, delayed so
+  // initial vault loading stays fast). Metadata check uses 1 D1 read and 0
+  // Firestore reads when a backup already succeeded within the last 24h.
+  const autoBackupRanFor = useRef<string | null>(null);
+  const signedInUid = state.status === 'signed-in' ? state.user.uid : null;
+  useEffect(() => {
+    if (session.mode !== 'firebase' || !signedInUid) return;
+    const client = getBackupClient();
+    if (!client) return;
+    if (autoBackupRanFor.current === signedInUid) return;
+    autoBackupRanFor.current = signedInUid;
+
+    const timer = window.setTimeout(() => {
+      const account = getWebAccount();
+      if (!account?.user || account.user.uid !== signedInUid) return;
+      void maybeRunAutoBackup({ account, client }).then(
+        (res) => {
+          if (res.status === 'created' || res.reason === 'unchanged') setBackupAlert(false);
+        },
+        () => setBackupAlert(true),
+      );
+    }, 5000);
+    return () => window.clearTimeout(timer);
+  }, [session.mode, signedInUid]);
+
   // Buffered writes are journaled to localStorage and replayed on the next
   // visit, so only warn before closing when something could not be journaled
   // (no localStorage, quota full, entry too large).
@@ -142,7 +157,6 @@ export function AuthGate({
     );
   }
 
-  const account = <AccountMenu user={state.user} session={session} />;
   return (
     <>
       {saveError ? (
@@ -163,106 +177,8 @@ export function AuthGate({
       ) : null}
       {/* Remount the app per user so no state leaks between accounts. */}
       <div key={state.user.uid} style={{ display: 'contents' }}>
-        {children(account)}
+        {children(null)}
       </div>
-    </>
-  );
-}
-
-function AccountMenu({ user, session }: { user: CloudUser; session: WebSession }) {
-  const [busy, setBusy] = useState(false);
-  const [sharesOpen, setSharesOpen] = useState(false);
-  const [backupsOpen, setBackupsOpen] = useState(false);
-  const [backupAlert, setBackupAlert] = useState(false);
-  const autoBackupRanFor = useRef<string | null>(null);
-
-  // Client-triggered daily auto backup (once per signed-in session, delayed so
-  // initial vault loading stays fast). Metadata check uses 1 D1 read and 0
-  // Firestore reads when a backup already succeeded within the last 24h.
-  useEffect(() => {
-    if (session.mode !== 'firebase') return;
-    const client = getBackupClient();
-    if (!client) return;
-    if (autoBackupRanFor.current === user.uid) return;
-    autoBackupRanFor.current = user.uid;
-
-    const timer = window.setTimeout(() => {
-      const account = getWebAccount();
-      if (!account?.user || account.user.uid !== user.uid) return;
-      void maybeRunAutoBackup({ account, client }).then(
-        (res) => {
-          if (res.status === 'created' || res.reason === 'unchanged') setBackupAlert(false);
-        },
-        () => setBackupAlert(true),
-      );
-    }, 5000);
-    return () => window.clearTimeout(timer);
-  }, [session.mode, user.uid]);
-
-  const signOut = async () => {
-    setBusy(true);
-    try {
-      await session.signOut();
-    } catch (err) {
-      window.alert(err instanceof Error ? err.message : 'Could not sign out.');
-      setBusy(false);
-    }
-  };
-  return (
-    <>
-      <DropdownMenu.Root>
-        <DropdownMenu.Trigger>
-          <button type="button" className="web-account-trigger" aria-label="Account" disabled={busy}>
-            <Avatar
-              size="1"
-              radius="full"
-              src={user.photoURL ?? undefined}
-              fallback={initials(user)}
-              className="web-account-avatar"
-            />
-            <span>{user.displayName || user.email || 'Account'}</span>
-          </button>
-        </DropdownMenu.Trigger>
-        <DropdownMenu.Content size="1" align="end">
-          {user.email ? (
-            <DropdownMenu.Label>
-              <Flex direction="column">
-                <Text size="1" color="gray">
-                  {user.email}
-                </Text>
-              </Flex>
-            </DropdownMenu.Label>
-          ) : null}
-          <DropdownMenu.Item onSelect={() => setSharesOpen(true)}>My shares</DropdownMenu.Item>
-          <DropdownMenu.Item onSelect={() => setBackupsOpen(true)}>
-            Backups
-            {backupAlert ? <span className="backup-menu-dot" aria-label="Backup failed" /> : null}
-          </DropdownMenu.Item>
-          <DropdownMenu.Separator />
-          <DropdownMenu.Item asChild>
-            <a href={TERMS_OF_SERVICE_URL} target="_blank" rel="noopener noreferrer">
-              Terms of Service
-            </a>
-          </DropdownMenu.Item>
-          <DropdownMenu.Item asChild>
-            <a href={PRIVACY_POLICY_URL} target="_blank" rel="noopener noreferrer">
-              Privacy Policy
-            </a>
-          </DropdownMenu.Item>
-          <DropdownMenu.Separator />
-          <DropdownMenu.Item onSelect={() => void signOut()}>Sign out</DropdownMenu.Item>
-        </DropdownMenu.Content>
-      </DropdownMenu.Root>
-      {sharesOpen ? (
-        <Suspense fallback={null}>
-          <MySharesDialog open={sharesOpen} onOpenChange={setSharesOpen} />
-        </Suspense>
-      ) : null}
-      {backupsOpen ? (
-        <Suspense fallback={null}>
-          <BackupsDialog open={backupsOpen} onOpenChange={setBackupsOpen} onBackupAlertChange={setBackupAlert} />
-        </Suspense>
-      ) : null}
     </>
   );
 }

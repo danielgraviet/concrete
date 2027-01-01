@@ -2,6 +2,7 @@ import type { BackendCapabilities } from '../backend/types';
 
 export type SettingsSection =
   | 'general'
+  | 'account'
   | 'appearance'
   | 'editor'
   | 'vault'
@@ -25,6 +26,7 @@ const SECTION_GROUPS: ReadonlyArray<SettingsSectionGroup> = [
     label: 'Workspace',
     items: [
       ['general', 'General'],
+      ['account', 'Account'],
       ['appearance', 'Appearance'],
       ['editor', 'Editor'],
       ['vault', 'Vault'],
@@ -61,7 +63,9 @@ function isSectionVisible(
   id: SettingsSection,
   capabilities: Pick<BackendCapabilities, 'localAgents' | 'localTelemetry' | 'diskImport'>,
   owner: boolean,
+  showAccount: boolean,
 ): boolean {
+  if (id === 'account') return showAccount;
   if (id === 'metrics') return owner;
   if (id === 'vault') return capabilities.diskImport;
   if (id === 'agent') return capabilities.localAgents;
@@ -73,10 +77,11 @@ function isSectionVisible(
 export function visibleSettingsSectionGroups(
   capabilities: Pick<BackendCapabilities, 'localAgents' | 'localTelemetry' | 'diskImport'>,
   owner = false,
+  showAccount = false,
 ): ReadonlyArray<SettingsSectionGroup> {
   return SECTION_GROUPS.map((group) => ({
     ...group,
-    items: group.items.filter(([id]) => isSectionVisible(id, capabilities, owner)),
+    items: group.items.filter(([id]) => isSectionVisible(id, capabilities, owner, showAccount)),
   })).filter((group) => group.items.length > 0);
 }
 
@@ -84,6 +89,7 @@ export function visibleSettingsSectionGroups(
 export function visibleSettingsSections(
   capabilities: Pick<BackendCapabilities, 'localAgents' | 'localTelemetry' | 'diskImport'>,
   owner = false,
+  showAccount = false,
 ): ReadonlyArray<readonly [SettingsSection, string]> {
-  return visibleSettingsSectionGroups(capabilities, owner).flatMap((group) => group.items);
+  return visibleSettingsSectionGroups(capabilities, owner, showAccount).flatMap((group) => group.items);
 }

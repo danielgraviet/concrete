@@ -19,13 +19,11 @@ type LoadState =
   | { status: 'error'; message: string }
   | { status: 'ready'; data: BackupListResponse };
 
-export function BackupsDialog({
-  open,
-  onOpenChange,
+export function BackupsPanel({
+  active = true,
   onBackupAlertChange,
 }: {
-  open: boolean;
-  onOpenChange: (open: boolean) => void;
+  active?: boolean;
   onBackupAlertChange?: (hasFailure: boolean) => void;
 }) {
   const [state, setState] = useState<LoadState>({ status: 'loading' });
@@ -53,13 +51,13 @@ export function BackupsDialog({
   }, [client, onBackupAlertChange]);
 
   useEffect(() => {
-    if (!open) return;
+    if (!active) return;
     setActionError(null);
     setActionNotice(null);
     setProgress(null);
     setState({ status: 'loading' });
     void refresh();
-  }, [open, refresh]);
+  }, [active, refresh]);
 
   const handleCloudBackup = async () => {
     const account = getWebAccount();
@@ -195,14 +193,8 @@ export function BackupsDialog({
   const lastStatus = state.status === 'ready' ? state.data.status : null;
 
   return (
-    <Dialog.Root open={open} onOpenChange={(next) => { if (!busy) onOpenChange(next); }}>
-      <Dialog.Content maxWidth="600px" aria-describedby={undefined}>
-        <Dialog.Title>Backups</Dialog.Title>
-        <Text as="p" size="2" color="gray" mb="3">
-          Save a ZIP snapshot of all notes, folders, and flashcard data (.vault/). Automatic backups run once a day when you open the app.
-        </Text>
-
-        {lastStatus?.lastStatus === 'failed' && !actionError ? (
+    <>
+      {lastStatus?.lastStatus === 'failed' && !actionError ? (
           <Callout.Root color="red" size="1" mb="3">
             <Callout.Icon>
               <ExclamationTriangleIcon />
@@ -352,12 +344,35 @@ export function BackupsDialog({
           </ul>
         )}
 
-        <Flex justify="between" align="center" mt="4">
-          <Text size="1" color="gray">
-            Keeps up to 7 daily, 4 weekly, and 3 monthly snapshots.
-          </Text>
+      <Flex justify="between" align="center" mt="3">
+        <Text size="1" color="gray">
+          Keeps up to 7 daily, 4 weekly, and 3 monthly snapshots.
+        </Text>
+      </Flex>
+    </>
+  );
+}
+
+export function BackupsDialog({
+  open,
+  onOpenChange,
+  onBackupAlertChange,
+}: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  onBackupAlertChange?: (hasFailure: boolean) => void;
+}) {
+  return (
+    <Dialog.Root open={open} onOpenChange={onOpenChange}>
+      <Dialog.Content maxWidth="600px" aria-describedby={undefined}>
+        <Dialog.Title>Backups</Dialog.Title>
+        <Text as="p" size="2" color="gray" mb="3">
+          Save a ZIP snapshot of all notes, folders, and flashcard data (.vault/). Automatic backups run once a day when you open the app.
+        </Text>
+        <BackupsPanel active={open} onBackupAlertChange={onBackupAlertChange} />
+        <Flex justify="end" mt="4">
           <Dialog.Close>
-            <Button variant="soft" color="gray" disabled={busy !== null}>
+            <Button variant="soft" color="gray">
               Close
             </Button>
           </Dialog.Close>

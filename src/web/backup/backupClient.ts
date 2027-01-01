@@ -222,3 +222,23 @@ export function getBackupClient(): BackupClient | null {
   cachedClient ??= new BackupClient({ baseUrl, getIdToken: getWebIdToken });
   return cachedClient;
 }
+
+let backupAlert = false;
+const backupAlertListeners = new Set<(value: boolean) => void>();
+
+export function getBackupAlert(): boolean {
+  return backupAlert;
+}
+
+export function setBackupAlert(value: boolean): void {
+  if (backupAlert === value) return;
+  backupAlert = value;
+  for (const listener of [...backupAlertListeners]) listener(value);
+}
+
+export function subscribeBackupAlert(listener: (value: boolean) => void): () => void {
+  backupAlertListeners.add(listener);
+  return () => {
+    backupAlertListeners.delete(listener);
+  };
+}

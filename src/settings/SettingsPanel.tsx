@@ -25,10 +25,15 @@ import { visibleSettingsSectionGroups, type SettingsSection } from './sections';
 import { GeneralSection } from './GeneralSection';
 import { WebAiSection } from './WebAiSection';
 import { PRIVACY_POLICY_URL, TERMS_OF_SERVICE_URL } from '../web/legal';
+import { getBackupAlert, subscribeBackupAlert } from '../web/backup/backupClient';
 
 // Charts load only when the AI Activity tab is opened.
 const TelemetryView = lazy(() =>
   import('../telemetry/TelemetryPage').then((m) => ({ default: m.TelemetryView })),
+);
+
+const AccountSettingsSection = lazy(() =>
+  import('../web/AccountSettingsSection').then((m) => ({ default: m.AccountSettingsSection })),
 );
 
 type Props = {
@@ -82,7 +87,10 @@ export function SettingsPanel({
   const owner = useMetricsAccess();
   const capabilities = getBackend().capabilities;
   const isWeb = getBackend().target === 'web';
-  const sectionGroups = visibleSettingsSectionGroups(capabilities, owner);
+  const [backupAlert, setBackupAlertState] = useState(() => (isWeb ? getBackupAlert() : false));
+  const sectionGroups = visibleSettingsSectionGroups(capabilities, owner, isWeb);
+
+  useEffect(() => (isWeb ? subscribeBackupAlert(setBackupAlertState) : undefined), [isWeb]);
 
   useEffect(() => store.subscribe(setSettings), [store]);
 
@@ -166,6 +174,19 @@ export function SettingsPanel({
                   }}
                 >
                   {label}
+                  {id === 'account' && backupAlert ? (
+                    <span
+                      aria-label="Backup failed"
+                      style={{
+                        display: 'inline-block',
+                        width: 7,
+                        height: 7,
+                        borderRadius: '50%',
+                        background: 'var(--red-9)',
+                        marginLeft: 6,
+                      }}
+                    />
+                  ) : null}
                 </button>
               ))}
             </div>
@@ -187,6 +208,13 @@ export function SettingsPanel({
       ) : (
         <>
       {section === 'metrics' && owner && <MetricsPanel />}
+      {section === 'account' && isWeb ? (
+        <div className="mv-settings-group mv-settings-stack active">
+          <Suspense fallback={<Text size="2" color="gray">Loading account…</Text>}>
+            <AccountSettingsSection />
+          </Suspense>
+        </div>
+      ) : null}
       {section === 'activity' ? (
         <Suspense fallback={<Text size="2" color="gray">Loading activity…</Text>}>
           <TelemetryView />
