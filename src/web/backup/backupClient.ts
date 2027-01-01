@@ -5,7 +5,17 @@
 import { createProxyRequest, type AiProxyClientOptions, type AiProxyErrorCode, type ProxyRequest, type ProxyRequestInit } from '../../backend/web/aiProxyClient';
 import { getWebIdToken } from '../../backend/web';
 
+import type { BackupManifest } from './archive';
+
 export type BackupTrigger = 'manual' | 'auto';
+export type BackupFormat = 'zip' | 'cas';
+
+export interface BackupDedupStats {
+  totalLogicalBytes: number;
+  totalStoredBytes: number;
+  savedBytes: number;
+  blobCount: number;
+}
 
 export interface BackupSummary {
   id: string;
@@ -17,6 +27,8 @@ export interface BackupSummary {
   noteCount: number;
   folderCount: number;
   dataCount: number;
+  format?: BackupFormat;
+  logicalBytes?: number;
 }
 
 export interface BackupLock {
@@ -40,6 +52,7 @@ export interface BackupListResponse {
   status: BackupStatus;
   lock: BackupLock | null;
   retentionPolicy: { daily: number; weekly: number; monthly: number };
+  stats?: BackupDedupStats;
 }
 
 export type BackupErrorCode =
@@ -126,6 +139,21 @@ export interface BackupApi {
   download(id: string): Promise<{ bytes: Uint8Array; sha256: string | null }>;
   remove(id: string): Promise<void>;
   reportFailure(input: { holderId?: string; trigger: BackupTrigger; error: string }): Promise<void>;
+  // v2 content-addressed storage (CAS) methods (optional for backwards compatibility).
+  findMissingBlobs?(sha256s: string[]): Promise<string[]>;
+  uploadBlob?(input: {
+    sha256: string;
+    bytes: Uint8Array;
+    encoding: 'gzip' | 'identity';
+    holderId: string;
+  }): Promise<{ deduplicated: boolean }>;
+  commitCasBackup?(input: {
+    holderId: string;
+    trigger: BackupTrigger;
+    manifest: BackupManifest;
+  }): Promise<{ backup: BackupSummary; prunedCount: number; gcCount?: number }>;
+  getCasManifest?(id: string): Promise<BackupManifest>;
+  downloadBlob?(sha256: string): Promise<{ bytes: Uint8Array; encoding: 'gzip' | 'identity' }>;
 }
 
 export class BackupClient implements BackupApi {
@@ -211,6 +239,59 @@ export class BackupClient implements BackupApi {
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify(input),
     });
+  }
+
+  async findMissingBlobs(sha256s: string[]): Promise<string[]> {
+    const res = await this.call('/v1/backups/v2/missing', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ sha256s }),
+    });
+    const data = await this.jsonOf<{ missing: string[] }>(res);
+    return data.missing;
+  }
+
+  async uploadBlob(input: {
+    sha256: string;
+    bytes: Uint8Array;
+    encoding: 'gzip' | 'identity';
+    holderId: string;
+  }): Promise<{ deduplicated: boolean }> {
+    const res = await this.call(`/v1/backups/v2/blobs/${encodeURIComponent(input.sha256)}`, {
+      method: 'PUT',
+      headers: {
+        'content-type': 'application/octet-stream',
+        'x-backup-holder': input.holderId,
+        'x-backup-encoding': input.encoding,
+      },
+      body: input.bytes as BodyInit,
+    });
+    const data = await this.jsonOf<{ deduplicated: boolean }>(res);
+    return { deduplicated: data.deduplicated };
+  }
+
+  async commitCasBackup(input: {
+    holderId: string;
+    trigger: BackupTrigger;
+    manifest: BackupManifest;
+  }): Promise<{ backup: BackupSummary; prunedCount: number; gcCount?: number }> {
+    const res = await this.call('/v1/backups/v2/commit', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(input),
+    });
+    return this.jsonOf<{ backup: BackupSummary; prunedCount: number; gcCount?: number }>(res);
+  }
+
+  async getCasManifest(id: string): Promise<BackupManifest> {
+    const res = await this.call(`/v1/backups/v2/${encodeURIComponent(id)}/manifest`, { method: 'GET' });
+    return this.jsonOf<BackupManifest>(res);
+  }
+
+  async downloadBlob(sha256: string): Promise<{ bytes: Uint8Array; encoding: 'gzip' | 'identity' }> {
+    const res = await this.call(`/v1/backups/v2/blobs/${encodeURIComponent(sha256)}`, { method: 'GET' });
+    const encoding = res.headers.get('x-backup-encoding') === 'gzip' ? 'gzip' : 'identity';
+    return { bytes: new Uint8Array(await res.arrayBuffer()), encoding };
   }
 }
 

@@ -7,8 +7,16 @@
  *   5. Uploads the ZIP to R2 via the Worker (which verifies SHA-256 & prunes via GFS).
  *   6. On any error, reports failure loudly (UI + server log) and releases the lock.
  */
+import { strFromU8 } from 'fflate';
 import type { WebAccount } from '../../backend/web/session';
-import { buildBackupZip, formatBackupFilename } from './archive';
+import {
+  buildBackupZip,
+  extractBackupEntries,
+  formatBackupFilename,
+  gunzipBytesWeb,
+  gzipBytesWeb,
+  sha256HexBytes,
+} from './archive';
 import { BackupError, type BackupApi, type BackupSummary, type BackupTrigger } from './backupClient';
 
 export const AUTO_BACKUP_INTERVAL_MS = 24 * 60 * 60 * 1000;
@@ -68,10 +76,48 @@ export async function runCloudBackup(options: RunCloudBackupOptions): Promise<Ru
     onProgress?.({ phase: 'reading', percent: 45, label: 'Reading vault snapshot…' });
     const exported = await account.repo.exportWorkspace(uid);
 
-    onProgress?.({ phase: 'compressing', percent: 65, label: 'Compressing archive…' });
-    const built = await buildBackupZip(exported, {
-      createdAt: (options.now?.() ?? new Date()).toISOString(),
-    });
+    onProgress?.({ phase: 'compressing', percent: 60, label: 'Hashing files…' });
+    const createdAt = (options.now?.() ?? new Date()).toISOString();
+
+    // v2 CAS incremental path: only upload new/changed blobs, then commit manifest.
+    if (client.findMissingBlobs && client.uploadBlob && client.commitCasBackup) {
+      const { manifest, rawByHash } = await extractBackupEntries(exported, { createdAt, schemaVersion: 2 });
+
+      if (trigger === 'auto' && lastWorkspaceSha256 && manifest.workspaceSha256 === lastWorkspaceSha256) {
+        await client.releaseLock(holderId).catch(() => {});
+        lockHeld = false;
+        onProgress?.({ phase: 'done', percent: 100, label: 'Up to date' });
+        return { status: 'skipped', reason: 'unchanged' };
+      }
+
+      const missing = await client.findMissingBlobs([...rawByHash.keys()]);
+      for (let i = 0; i < missing.length; i++) {
+        const sha256 = missing[i];
+        const raw = rawByHash.get(sha256)!;
+        const packed = await gzipBytesWeb(raw);
+        const pct = 65 + Math.round(((i + 1) / Math.max(1, missing.length)) * 20);
+        onProgress?.({
+          phase: 'uploading',
+          percent: pct,
+          label: `Uploading ${i + 1} of ${missing.length} changed file${missing.length === 1 ? '' : 's'}…`,
+        });
+        await client.uploadBlob({ sha256, bytes: packed.bytes, encoding: packed.encoding, holderId });
+      }
+
+      onProgress?.({ phase: 'uploading', percent: 92, label: 'Committing snapshot manifest…' });
+      const committed = await client.commitCasBackup({ holderId, trigger, manifest });
+      lockHeld = false;
+      onProgress?.({ phase: 'done', percent: 100, label: 'Backup complete' });
+      return {
+        status: 'created',
+        backup: committed.backup,
+        prunedCount: committed.prunedCount,
+        workspaceSha256: manifest.workspaceSha256,
+      };
+    }
+
+    // Legacy v1 full-ZIP fallback when a fake/older BackupApi has no v2 methods.
+    const built = await buildBackupZip(exported, { createdAt });
 
     if (trigger === 'auto' && lastWorkspaceSha256 && built.manifest.workspaceSha256 === lastWorkspaceSha256) {
       await client.releaseLock(holderId).catch(() => {});
@@ -145,6 +191,43 @@ export async function maybeRunAutoBackup(options: {
     now: options.now,
     logError: options.logError,
   });
+}
+
+/**
+ * Downloads either a v1 ZIP snapshot or a v2 CAS snapshot (verifying every blob's
+ * SHA-256 and assembling a lossless v1-compatible ZIP archive client-side).
+ */
+export async function downloadBackupArchive(client: BackupApi, backup: BackupSummary): Promise<Uint8Array> {
+  if (backup.format !== 'cas') {
+    const { bytes } = await client.download(backup.id);
+    return bytes;
+  }
+  if (!client.getCasManifest || !client.downloadBlob) {
+    throw new Error('This client does not support downloading v2 backups.');
+  }
+  const manifest = await client.getCasManifest(backup.id);
+  const uniqueHashes = [...new Set(manifest.entries.map((e) => e.sha256))];
+  const textByHash = new Map<string, string>();
+
+  for (const sha256 of uniqueHashes) {
+    const blob = await client.downloadBlob(sha256);
+    const raw = blob.encoding === 'gzip' ? await gunzipBytesWeb(blob.bytes) : blob.bytes;
+    const actualSha = await sha256HexBytes(raw);
+    if (actualSha !== sha256) {
+      throw new Error(`Checksum mismatch while downloading backup blob ${sha256.slice(0, 8)}.`);
+    }
+    textByHash.set(sha256, strFromU8(raw));
+  }
+
+  const notes = manifest.entries
+    .filter((e) => e.kind === 'note')
+    .map((e) => ({ path: e.sourcePath, body: textByHash.get(e.sha256)! }));
+  const data = manifest.entries
+    .filter((e) => e.kind === 'data')
+    .map((e) => ({ key: e.sourcePath, text: textByHash.get(e.sha256)! }));
+
+  const built = await buildBackupZip({ notes, folders: manifest.folders, data }, { createdAt: manifest.createdAt });
+  return built.bytes;
 }
 
 /** Builds a ZIP locally from the current workspace and triggers a browser download. */

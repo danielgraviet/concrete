@@ -49,5 +49,9 @@ migrations_dir = "migrations"
 binding = "FILES"
 bucket_name = "concrete-files"
 
+[triggers]
+# Daily server-side CAS backup cron (03:00 UTC). Skips cleanly when BACKUP_SERVICE_ACCOUNT is unset.
+crons = ["0 3 * * *"]
+
 [observability]
 enabled = true
